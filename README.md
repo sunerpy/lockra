@@ -97,6 +97,9 @@ made-up site; a sharper version plays on the [website](https://firlab.app/lockra
   at the next sign-in, and a form that also asks for a code is left to you when the login has none
   linked. From 0.16.4, the menu works in a sign-in the page shows in a dialog, a login's code goes in
   by itself once per fill, and never into a field for a code the site sent by mail or text message.
+  From 0.17.0, a right-click on the QR code a site shows for two-step sign-in (or the popup's
+  **Scan this page's QR code**) adds its account to Lockra, and a card shows its code to copy, fill
+  in, or link to the site's login.
   Lockra decides every fill, and can keep running in the tray for it. Chrome, Edge and Brave load
   it unpacked from the folder Lockra keeps it in, and Lockra updates it there with itself (from
   0.11.1); the Edge Add-ons and Firefox Add-ons listings, which Firefox needs,

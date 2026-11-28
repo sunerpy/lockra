@@ -12,7 +12,7 @@ under it.
   codes page. Lockra reads the code from the picture.
 - **The link** (`otpauth://…`): copy it and choose **Add › Paste an otpauth link…**, or
   **Import from the clipboard**.
-- <StatusTag status="building" /> **In the browser**: with the
+- <StatusTag status="available" /> **In the browser** (from version 0.17.0): with the
   [browser extension](/passwords/browser#adding-the-qr-code-on-a-page), right-click the QR code and
   choose **Add the QR code's account to Lockra**. No screenshot of your own is needed, and the code
   the service asks for can be filled into its page.
