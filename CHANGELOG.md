@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/sunerpy/lockra/compare/v0.16.5...v0.17.0) (2026-11-28)
+
+
+### Features
+
+* **extension:** 从网页二维码添加账号，并可复制、填入或关联验证码 ([#222](https://github.com/sunerpy/lockra/issues/222)) ([921e54c](https://github.com/sunerpy/lockra/commit/921e54c3447252f61f07e21d958de8afdb9afbd2))
+
 ## [0.16.5](https://github.com/sunerpy/lockra/compare/v0.16.4...v0.16.5) (2026-11-26)
 
 
