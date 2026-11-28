@@ -11,6 +11,9 @@ export const PORT_INLINE = "lockra-inline";
 export const FILL_COMMAND = "fill-login";
 /** The command of the menu shortcut: Lockra's menu on the focused field, any field. */
 export const MENU_COMMAND = "open-menu";
+/** The command that scans the tab for a QR code, as the right-click menu's item does (no key of
+ *  its own: the user sets one on the browser's shortcuts page). */
+export const SCAN_COMMAND = "scan-qr";
 
 // ---- content script → background ------------------------------------------------------------
 
@@ -151,6 +154,35 @@ export interface MenuItem {
   downgrade: boolean;
 }
 
+/** The account of a QR code scanned in the tab, as its card shows it (in the page and in the
+ *  popup): its code comes from Lockra for five minutes after the scan, on the same site. */
+export interface ScannedView {
+  site: string;
+  issuer: string;
+  account: string;
+  /** Lockra added it; false: it was in Lockra already. */
+  added: boolean;
+  code: string;
+  /** The code's window (Unix ms, the end excluded): the ring shows what is left of it. Both null
+   *  for a counter-based code, which has none and no ring. */
+  validFrom: number | null;
+  validUntil: number | null;
+  /** Lockra gives the account's codes until then (Unix ms). */
+  until: number;
+  /** The code may go into the page. */
+  fill: boolean;
+  /** The site's login without a code it may be linked to. */
+  link: { title: string; username: string } | null;
+  /** The code is on the clipboard. */
+  copied?: boolean;
+  /** The last fill found no field for the code. */
+  missing?: boolean;
+  /** The title of the login it was linked to. */
+  linked?: string;
+  /** Why the card's last request got nothing (a refusal, worded by the card). */
+  error?: string;
+}
+
 export type InlineView =
   | {
       view: "list";
@@ -198,8 +230,12 @@ export type InlineView =
     }
   /** The sign-in's user name, editable, for the login of its password saved without one. */
   | { view: "username"; site: string; item: MenuItem; username: string }
-  /** A request the app refused (`refusal`, worded by the frame), or one that failed on the way. */
-  | { view: "notice"; site: string; refusal: string };
+  /** The account of the QR code just scanned, at the top right: its code, to copy, to fill, and
+   *  the site's login to link it to. */
+  | ({ view: "scanned" } & ScannedView)
+  /** A request the app refused (`refusal`, worded by the frame), or one that failed on the way;
+   *  `scan`: a scan that added no account. */
+  | { view: "notice"; site: string; refusal: string; scan?: true };
 
 export type InlineAction =
   | { type: "choose"; index: number }
@@ -305,6 +341,12 @@ export interface PopupState {
   /** The background's build (LOCKRA_BUILD); a page of another build asks for a reload. An older
    *  background's state has none. */
   build?: string;
+  /** Lockra adds the account of a page's QR code (the popup's button). An older background says
+   *  nothing. */
+  scanQr?: boolean;
+  /** The QR code scanned in the current tab: its account and code, or why the scan failed (kept
+   *  a minute). None from an older background. */
+  scanned?: ScannedView | { failed: string } | null;
 }
 
 export type PopupRequest =
@@ -325,15 +367,23 @@ export type PopupRequest =
   | { kind: "site_matching"; host: boolean }
   | { kind: "access.changed" }
   | { kind: "unpair" }
-  | { kind: "extensions" };
+  | { kind: "extensions" }
+  /** Scan the tab's visible part for a QR code, and add its account to Lockra. */
+  | { kind: "scan" }
+  /** The scanned account's code on the clipboard, into the page, or its login linked: always the
+   *  one the background holds for the tab, never one the popup names. */
+  | { kind: "scanned.copy" }
+  | { kind: "scanned.fill" }
+  | { kind: "scanned.link" };
 
 export type PopupEvent =
   | { kind: "state"; state: PopupState }
   | { kind: "search"; text: string; items: ItemSummary[]; error: string | null }
-  /** How a fill or a copy ended: `done`, `waiting` while Lockra asks the user, or the refusal. */
+  /** How a fill or a copy ended: `done`, `waiting` while Lockra asks the user, or the refusal.
+   *  `scan`: a scan, or a request of its card, without an item (`itemId` empty). */
   | {
       kind: "result";
-      action: "fill" | "copy" | "delete";
+      action: "fill" | "copy" | "delete" | "scan";
       itemId: string;
       outcome: string;
       part?: CopyPart["type"];

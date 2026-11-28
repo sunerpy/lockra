@@ -13,7 +13,7 @@ export interface SearchResult {
 
 export type Results = Record<
   string,
-  { action: "fill" | "copy" | "delete"; outcome: string; part?: string }
+  { action: "fill" | "copy" | "delete" | "scan"; outcome: string; part?: string }
 >;
 
 export interface Page {

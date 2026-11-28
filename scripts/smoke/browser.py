@@ -16,7 +16,9 @@ transparent under the menu, covered by an element and by a popover opened after 
 menu's page of their own); a sign-in in the page's modal dialog, whose menu takes a real click
 rather than the dialog's button under it; two thousand fields; a sign-up form's generated password; the save and
 the update prompts changing the app's logins, the save prompt taking the user name a password page
-shows as text; and locking the app locking the extension.
+shows as text; a page's QR code added to the app by the scan command (a real X key), its card's
+code filled into the page, and a second scan finding it in the app; and locking the app locking the
+extension.
 Every wait is a condition with a deadline. The fixed pauses: the inline menu's own rule (a key or a
 click counts only once the menu has kept still for 300 ms, content/clickjack.ts), and one bounded
 look for an effect that must not come (a click on the page's own frame of the menu).
@@ -46,6 +48,14 @@ NEW_PASSWORD = "Fresh-Login-Secret-9"
 # The user name remembered.html shows as text, with no field for it, and the password typed there.
 SHOWN_USER = "erin@example.test"
 SHOWN_PASSWORD = "Remembered-Login-Secret-5"
+# The made-up account of the QR code qr.html shows (site/qr.svg, Lockra's own encoder):
+# otpauth://totp/QR%20test:dana@example.test?secret=MFRGGZDFMZTWQ2LK&issuer=QR%20test
+QR_ISSUER = "QR test"
+QR_SECRET = "MFRGGZDFMZTWQ2LK"
+# The scan command has no key of its own: the run gives it this one (both browsers).
+SCAN_KEY = "Alt+Shift+Q"
+# WebDriver's key of a shadow root (Get Element Shadow Root).
+SHADOW = "shadow-6066-11e4-a52e-4f735466cecf"
 CHROME_ID = "egbpficliljjnpkjbigonldakfllebco"
 # The id of the extension in the folder the app keeps for the browsers (manifest/unpacked.json's key).
 FOLDER_ID = "flgfdomeabdfbebfjonaocddjcamgblk"
@@ -133,6 +143,33 @@ class Browser(Session):
             "return host ? { rect: host.getBoundingClientRect().toJSON(), style: host.getAttribute('style') } : null;"
         )
 
+    def in_frame(self, script, *args):
+        """`script` run in the extension's open frame (the menu or a card), its result: the frame's
+        host keeps its shadow root closed to the page, not to WebDriver (Get Element Shadow Root
+        takes a closed one: chromedriver from 131, geckodriver through openOrClosedShadowRoot)."""
+        host = self.find("[popover]:popover-open")
+        if host is None:
+            return None
+        root = self.call("GET", self.s(f"/element/{host}/shadow"))[SHADOW]
+        frame = self.call("POST", self.s(f"/shadow/{root}/element"), {"using": "css selector", "value": "iframe"})[ELEMENT]
+        self.call("POST", self.s("/frame"), {"id": {ELEMENT: frame}})
+        try:
+            return self.run(script, *args)
+        finally:
+            self.call("POST", self.s("/frame/parent"), {})
+
+    def click_in_frame(self, label):
+        """A real click on the open frame's button named `label`, at its middle on the screen."""
+        middle = self.in_frame(
+            "const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === arguments[0] || b.getAttribute('aria-label') === arguments[0]);"
+            "if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];",
+            label,
+        )
+        if middle is None:
+            sys.exit(f"smoke: the frame has no button {label!r}: {self.in_frame('return document.body.innerText')!r}")
+        left, top = self.run("const r = document.querySelector('[popover]:popover-open').getBoundingClientRect(); return [r.left, r.top];")
+        self.click_at(int(left + middle[0]), int(top + middle[1]))
+
 
 class Smoke:
     def __init__(self, args):
@@ -205,6 +242,10 @@ class Smoke:
             manifest = json.load(f)
         manifest["host_permissions"] = ["<all_urls>"]
         manifest.pop("optional_host_permissions", None)
+        if not self.chrome:
+            # Firefox takes a command's key from the manifest (Chrome loaded from the command line
+            # does not: chrome_shortcut sets it there).
+            manifest["commands"]["scan-qr"]["suggested_key"] = {"default": SCAN_KEY}
         with open(path, "w") as f:
             json.dump(manifest, f, indent=2)
         if self.chrome:
@@ -280,7 +321,7 @@ class Smoke:
             self.web.s("/execute/async"),
             {"script": "const done = arguments[arguments.length - 1]; chrome.commands.getAll().then(done);", "args": []},
         )
-        keys = {"fill-login": "Ctrl+Shift+L", "open-menu": "Alt+Shift+L"}
+        keys = {"fill-login": "Ctrl+Shift+L", "open-menu": "Alt+Shift+L", "scan-qr": SCAN_KEY}
         unset = [name for name in keys if not next(c for c in commands if c["name"] == name)["shortcut"]]
         if not unset:
             return
@@ -436,6 +477,51 @@ class Smoke:
         if not deleted or deleted["site"] != "many.test":
             sys.exit(f"smoke: the activity does not tell the deletion: {deleted}")
         print("smoke: the menu's delete button asked first, then 删除 deleted the login in Lockra")
+
+    def qr_scan(self):
+        """A site's two-step setup shows a QR code (qr.html, a made-up account): the scan command
+        (a real X key; the right-click menu's item does the same, which no WebDriver reaches) adds
+        its account to the app, and the card at the page's top right shows its code; the card's
+        Fill the code, clicked for real, puts it into the page's code field. Scanned again, the
+        card says the account is in Lockra already, and nothing is added."""
+        # The scan, the code the fill asks for and the second scan count as three secrets, which
+        # the activity does not list; the deletion before counts too.
+        self.room_to_fill(4)
+        entries = lambda: [e for e in self.app.invoke({"command": "app_state"})["entries"] if e["issuer"] == QR_ISSUER]  # noqa: E731
+        if entries():
+            sys.exit(f"smoke: the QR code's account is in the app before the scan: {entries()}")
+        self.web.go(self.url("otp.test", "qr.html"))
+        until("the page's QR code", lambda: self.web.run("const img = document.getElementById('qr'); return img.complete && img.naturalWidth > 0"), 15)
+        self.x_key(SCAN_KEY.lower())
+        until("the scan's card", self.web.menu_open, 30)
+        self.settle()
+        until("the QR code's account in the app", lambda: len(entries()) == 1, 30)
+        text = self.web.in_frame("return document.body.innerText") or ""
+        self.shot("qr-card")
+        if "Added to Lockra" not in text or "dana@example.test" not in text:
+            sys.exit(f"smoke: the card says {text!r}")
+        shown = re.search(r"\b(\d{3}) (\d{3})\b", text)
+        if not shown:
+            sys.exit(f"smoke: the card shows no code: {text!r}")
+        self.is_qr_code(shown.group(1) + shown.group(2))
+        self.web.click_in_frame("Fill the code")
+        value = until("the code filled from the card", lambda: (lambda v: v if v and len(v) == 6 else None)(self.web.values("#code")[0]), 30)
+        self.is_qr_code(value)
+        until("the card to go once the code is in", lambda: not self.web.menu_open(), 15)
+        self.x_key(SCAN_KEY.lower())
+        until("the second scan's card", self.web.menu_open, 30)
+        self.settle()
+        text = self.web.in_frame("return document.body.innerText") or ""
+        if "Already in Lockra" not in text:
+            sys.exit(f"smoke: scanned again, the card says {text!r}")
+        if len(entries()) != 1:
+            sys.exit(f"smoke: scanned again, the app has {entries()}")
+        print("smoke: the scan command added the page's QR code to Lockra; the card's code filled the page; scanned again, it was in Lockra already")
+
+    def is_qr_code(self, value):
+        now = time.time()
+        if value not in {totp(QR_SECRET, now), totp(QR_SECRET, now - 30)}:
+            sys.exit(f"smoke: the code is {value}, not the QR code's account's")
 
     def activity(self):
         return self.app.invoke({"command": "app_state"})["browser"]["activity"]
@@ -905,6 +991,8 @@ class Smoke:
             # login they follow, and the steps before fill ten times in their first minute.
             self.menu_search()
             self.menu_delete()
+            # After the fills: its secrets are not in the activity the steps above count.
+            self.qr_scan()
             self.lock_follows()
             if self.chrome:
                 self.self_update()

@@ -9,6 +9,8 @@ import type {
   InjectionResult,
   InjectionTarget,
   LevelOfControl,
+  MenuClickInfo,
+  MenuItemProperties,
   MessageListener,
   MessageSender,
   Permissions,
@@ -126,9 +128,31 @@ export function portPair(name: string, sender?: MessageSender): [FakePortEnd, Fa
 
 export type ContentHandler = (message: unknown) => unknown;
 
+/** A PNG's signature and header, 1 × 1: what `captureVisibleTab` gives unless a test says other. */
+export const SMALL_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
 export class FakeBrowser implements BrowserApi {
   /** How often the extension reloaded itself (`runtime.reload`). */
   reloads = 0;
+  /** How often the extension read `runtime.lastError` while it held an error (an error left
+   *  unread, Chrome reports as unchecked). */
+  lastErrorReads = 0;
+  private lastErrorValue: { message?: string } | undefined = undefined;
+
+  constructor() {
+    Object.defineProperty(this.runtime, "lastError", {
+      get: () => {
+        if (this.lastErrorValue) this.lastErrorReads += 1;
+        return this.lastErrorValue;
+      },
+      set: (value: { message?: string } | undefined) => {
+        this.lastErrorValue = value;
+      },
+      enumerable: true,
+      configurable: true,
+    });
+  }
   openTabs: Tab[] = [{ id: 1, url: "https://www.example.com/login", active: true, windowId: 1 }];
   frames = new Map<number, FrameDetails[]>([
     [
@@ -161,6 +185,15 @@ export class FakeBrowser implements BrowserApi {
   };
   created: string[] = [];
   popupOpened = 0;
+  /** What `captureVisibleTab` gives (a data URL), or the error it throws. */
+  capture: string | Error = SMALL_PNG;
+  /** Its calls. */
+  captured: { windowId: number; options: { format: "png" | "jpeg" } }[] = [];
+  /** Run as the browser captures, before it answers (the user switching tabs meanwhile). */
+  onCapture: (() => void) | null = null;
+  /** The right-click menu's items, and what the extension asked of it, in order. */
+  menuItems: MenuItemProperties[] = [];
+  menuCalls: string[] = [];
 
   runtime = {
     id: "testextensionidtestextensionidte",
@@ -189,11 +222,20 @@ export class FakeBrowser implements BrowserApi {
   };
 
   tabs = {
-    query: async () => this.openTabs.filter((tab) => tab.active),
+    query: async (query: { windowId?: number } = {}) =>
+      this.openTabs.filter(
+        (tab) => tab.active && (query.windowId === undefined || tab.windowId === query.windowId),
+      ),
     get: async (tabId: number) => {
       const tab = this.openTabs.find((t) => t.id === tabId);
       if (!tab) throw new Error(`no tab ${tabId}`);
       return tab;
+    },
+    captureVisibleTab: async (windowId: number, options: { format: "png" | "jpeg" }) => {
+      this.captured.push({ windowId, options });
+      this.onCapture?.();
+      if (this.capture instanceof Error) throw this.capture;
+      return this.capture;
     },
     sendMessage: async (
       tabId: number,
@@ -211,6 +253,7 @@ export class FakeBrowser implements BrowserApi {
       return { id: 99, url: properties.url };
     },
     onRemoved: new FakeEvent<(tabId: number) => void>(),
+    onActivated: new FakeEvent<(info: { tabId: number; windowId: number }) => void>(),
   };
 
   scripting = {
@@ -281,7 +324,32 @@ export class FakeBrowser implements BrowserApi {
     onCommand: new FakeEvent<(command: string, tab?: Tab) => void>(),
   };
 
-  i18n = { getUILanguage: () => "zh-CN" };
+  contextMenus = {
+    create: (properties: MenuItemProperties, callback?: () => void) => {
+      this.menuCalls.push(`create ${properties.id}`);
+      // As the browser does: an id taken is an error, told in lastError during the callback.
+      const taken = this.menuItems.some((item) => item.id === properties.id);
+      if (!taken) this.menuItems.push(properties);
+      queueMicrotask(() => {
+        this.runtime.lastError = taken
+          ? { message: `Cannot create item with duplicate id` }
+          : undefined;
+        callback?.();
+        this.runtime.lastError = undefined;
+      });
+      return properties.id;
+    },
+    removeAll: async () => {
+      this.menuCalls.push("removeAll");
+      this.menuItems = [];
+    },
+    onClicked: new FakeEvent<(info: MenuClickInfo, tab?: Tab) => void>(),
+  };
+
+  i18n = {
+    getUILanguage: () => "zh-CN",
+    getMessage: (name: string) => `msg:${name}`,
+  };
 
   action = {
     openPopup: async () => {

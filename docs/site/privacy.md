@@ -54,6 +54,11 @@ with Lockra; while you use it, the site's logins as it last listed them (titles 
 password) stay in the browser's memory until Lockra locks. A login's password reaches it only when
 you fill or copy it.
 
+<StatusTag status="building" /> To add the QR code a page shows
+([Adding the QR code on a page](/passwords/browser#adding-the-qr-code-on-a-page)), the extension
+captures the visible part of the tab when you ask it to, and hands the picture to Lockra alone.
+Lockra reads the QR code in memory and keeps neither the picture nor a log of it.
+
 Lockra keeps a list of what the extensions did, with the time, the browser and the site, in memory
 only: it is cleared as the vault locks. Turning browser integration off removes the connection
 files.

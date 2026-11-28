@@ -4,9 +4,12 @@
 // update prompts, the code of a second step, the shortcut and its round of accounts, the popup, and
 // site access.
 import { FakeApp } from "../test/fake-app";
-import { FakeBrowser, type FakePortEnd } from "../test/fake-browser";
+import { FakeBrowser, type FakePortEnd, SMALL_PNG } from "../test/fake-browser";
 import { ManualClock } from "../test/clock";
+import { toBase64 } from "../noise/bytes";
 import { generateKeyPair, type KeyPair } from "../noise/crypto";
+import { MAX_SCAN_BYTES } from "../protocol/schemas";
+import type { Codec } from "./capture";
 import { Connection, type Keys, type PairingRecord } from "./connection";
 import { Controller } from "./controller";
 import { SelfUpdate } from "./update";
@@ -70,8 +73,9 @@ function queryAnswer(items: unknown[], change: Record<string, unknown> = {}) {
   };
 }
 
-/** `folder`: the version in Lockra's folder, when the extension was loaded from it. */
-async function setup(options: { folder?: string } = {}) {
+/** `folder`: the version in Lockra's folder, when the extension was loaded from it; `codec`: what
+ *  draws a scan's capture smaller (the browser's own otherwise). */
+async function setup(options: { folder?: string; codec?: Codec } = {}) {
   const app = await FakeApp.start();
   const browser = new FakeBrowser();
   const clock = new ManualClock();
@@ -103,6 +107,7 @@ async function setup(options: { folder?: string } = {}) {
     clock,
     extensionVersion: "0.10.0",
     update,
+    ...(options.codec ? { codec: options.codec } : {}),
   });
   controller.install();
   connection.start();
@@ -2014,5 +2019,696 @@ describe("its own update", () => {
     lockraUpdated(context, "0.10.1", false);
     await vi.waitFor(() => expect(states().at(-1)?.update).toBe("folder"));
     expect(context.browser.reloads).toBe(0);
+  });
+});
+
+describe("a page's QR code", () => {
+  const ENTRY = "5c0fe1a2-0b3c-4d5e-8f60-000000000004";
+  const IMAGE = SMALL_PNG.slice(SMALL_PNG.indexOf(",") + 1);
+  const PAGE = {
+    frame_url: "https://www.example.com/login",
+    top_url: "https://www.example.com/login",
+  };
+
+  /** Lockra's answer to a scan: a time-based code whose 30 seconds are the clock's, given until
+   *  five minutes after the scan. */
+  function scanned(clock: ManualClock, change: Record<string, unknown> = {}) {
+    const now = clock.now();
+    const from = now - (now % 30_000);
+    return {
+      entry_id: ENTRY,
+      issuer: "Example",
+      account: "alice@example.com",
+      added: true,
+      code: "123456",
+      valid_from_ms: from,
+      valid_until_ms: from + 30_000,
+      copied: true,
+      fill: true,
+      link: null,
+      until_ms: now + 5 * 60_000,
+      ...change,
+    };
+  }
+
+  /** A PNG's signature and header, `width` × `height`. */
+  function png(width: number, height: number): string {
+    const bytes = new Uint8Array(33);
+    bytes.set([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(16, width);
+    view.setUint32(20, height);
+    return `data:image/png;base64,${toBase64(bytes)}`;
+  }
+
+  /** The `count`th card the background put in the page (`prompt.open`), connected. */
+  async function card(context: Context, count = 1): Promise<{ frame: FakePortEnd; token: string }> {
+    const opened = () => context.contentGot.filter((m) => m.kind === "prompt.open");
+    await vi.waitFor(() => expect(opened()).toHaveLength(count));
+    const { token } = opened().at(-1) as { token: string };
+    const frame = inlineFrame(context, token, 4 + count);
+    await vi.waitFor(() => expect(lastView(frame)).toBeDefined());
+    return { frame, token };
+  }
+
+  function click(frame: FakePortEnd, type: "copy" | "fill" | "link_code"): void {
+    frame.send({ kind: "action", action: { type }, point: { x: 40, y: 120 }, trusted: true });
+  }
+
+  function scannedView(frame: FakePortEnd) {
+    const view = lastView(frame);
+    if (view?.view !== "scanned") throw new Error(`not a card: ${JSON.stringify(view)}`);
+    return view;
+  }
+
+  function popup(context: Context) {
+    const port = context.browser.connectPort("lockra-popup", {
+      id: context.browser.runtime.id,
+      url: context.browser.runtime.getURL("popup.html"),
+    });
+    const events = () => port.received as PopupEvent[];
+    const states = () =>
+      events()
+        .filter((e): e is Extract<PopupEvent, { kind: "state" }> => e.kind === "state")
+        .map((e) => e.state);
+    const results = () =>
+      events().filter((e): e is Extract<PopupEvent, { kind: "result" }> => e.kind === "result");
+    return { port, events, states, results };
+  }
+
+  const scans = (context: Context) => context.app.requests.filter((r) => r.op === "scanned_code");
+
+  it("the right-click menu's item adds the account of the page's QR code, and its card shows", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.scan_qr = () => scanned(clock);
+    browser.contextMenus.onClicked.emit({ menuItemId: "lockra-scan-qr" }, browser.openTabs[0]);
+    const { frame } = await card(context);
+    // The window's visible tab as a PNG, to Lockra with the facts of the tab's page.
+    expect(browser.captured).toEqual([{ windowId: 1, options: { format: "png" } }]);
+    expect(app.requests.at(-1)).toEqual({
+      req: expect.any(Number),
+      op: "scan_qr",
+      ...PAGE,
+      image: IMAGE,
+    });
+    // Without site access the content script is put in the page for the card.
+    expect(browser.injected.at(-1)).toEqual({
+      target: { tabId: 1, frameIds: [0] },
+      files: ["content.js"],
+    });
+    const answer = scanned(clock);
+    expect(lastView(frame)).toEqual({
+      view: "scanned",
+      site: "www.example.com",
+      issuer: "Example",
+      account: "alice@example.com",
+      added: true,
+      code: "123456",
+      validFrom: answer.valid_from_ms,
+      validUntil: answer.valid_until_ms,
+      until: answer.until_ms,
+      fill: true,
+      link: null,
+      copied: true,
+    });
+    // Another item of the menu is none of the scan's.
+    browser.contextMenus.onClicked.emit({ menuItemId: "other" }, browser.openTabs[0]);
+    expect(browser.captured).toHaveLength(1);
+  });
+
+  it("the command does the same; scanned again, the account is in Lockra already and the old card goes first", async () => {
+    const context = await setup();
+    const { browser, app, clock, contentGot } = context;
+    app.handlers.scan_qr = () => scanned(clock);
+    // The command without its tab: the window's active one.
+    browser.commands.onCommand.emit("scan-qr");
+    const first = await card(context);
+    expect(scannedView(first.frame)).toMatchObject({ added: true });
+    app.handlers.scan_qr = () => scanned(clock, { added: false, copied: false });
+    let closedFirst = false;
+    browser.onCapture = () => {
+      closedFirst = contentGot.some((m) => m.kind === "frame.close" && m.token === first.token);
+    };
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const second = await card(context, 2);
+    // The card already shown went before the capture: it is not in the picture.
+    expect(closedFirst).toBe(true);
+    await vi.waitFor(() => expect(first.frame.closed).toBe(true));
+    expect(scannedView(second.frame)).toMatchObject({ added: false, code: "123456" });
+    expect(scannedView(second.frame)).not.toHaveProperty("copied");
+  });
+
+  it("opens the popup in the user's action when Lockra cannot answer, and captures nothing", async () => {
+    const context = await setup();
+    const { app, browser, connection } = context;
+    await app.lock();
+    await vi.waitFor(() => expect(connection.view.session).toBe("none"));
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    // At once, before any await: Firefox opens the popup only in the user's action itself.
+    expect(browser.popupOpened).toBe(1);
+    browser.contextMenus.onClicked.emit({ menuItemId: "lockra-scan-qr" }, browser.openTabs[0]);
+    expect(browser.popupOpened).toBe(2);
+    expect(browser.captured).toEqual([]);
+  });
+
+  it("asks for a newer Lockra in the page when Lockra does not scan, and captures nothing", async () => {
+    const context = await setup();
+    const { app, browser, connection } = context;
+    const status = app.handlers.status;
+    app.handlers.status = async (request) => {
+      const { scan_qr: _, ...older } = (await status?.(request)) ?? {};
+      return older;
+    };
+    await app.lock();
+    await vi.waitFor(() => expect(connection.view.session).toBe("none"));
+    await app.unlock();
+    await vi.waitFor(() => expect(connection.view.session).toBe("open"));
+    await vi.waitFor(() => expect(app.requests.filter((r) => r.op === "status")).toHaveLength(2));
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame } = await card(context);
+    expect(lastView(frame)).toEqual({
+      view: "notice",
+      site: "www.example.com",
+      refusal: "update_app",
+      scan: true,
+    });
+    expect(browser.captured).toEqual([]);
+    expect(app.requests.some((r) => r.op === "scan_qr")).toBe(false);
+  });
+
+  it("says in the page when the tab cannot be captured, or its capture is too large for Lockra", async () => {
+    const drawn: number[] = [];
+    const codec: Codec = {
+      decode: async () => ({ width: 6000, height: 4000 }),
+      jpeg: async (_picture, width) => {
+        drawn.push(width);
+        return new Uint8Array(MAX_SCAN_BYTES + 1);
+      },
+    };
+    const context = await setup({ codec });
+    const { browser, app } = context;
+    browser.capture = new Error("Cannot access contents of the page");
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const first = await card(context);
+    expect(lastView(first.frame)).toMatchObject({
+      view: "notice",
+      refusal: "capture_failed",
+      scan: true,
+    });
+    // Six thousand pixels wide: drawn smaller and smaller, none fits.
+    browser.capture = png(6000, 4000);
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const second = await card(context, 2);
+    expect(lastView(second.frame)).toMatchObject({
+      view: "notice",
+      refusal: "too_large",
+      scan: true,
+    });
+    expect(drawn[0]).toBe(4096);
+    expect(app.requests.some((r) => r.op === "scan_qr")).toBe(false);
+  });
+
+  it("sends nothing when the user switched tabs, or the page changed, while it was captured", async () => {
+    const context = await setup();
+    const { browser, app } = context;
+    const tab = { ...browser.openTabs[0] };
+    const other = { id: 2, url: "https://other.example/", active: true, windowId: 1 };
+    browser.onCapture = () => {
+      browser.openTabs = [{ ...tab, active: false }, other];
+    };
+    browser.commands.onCommand.emit("scan-qr", tab);
+    const first = await card(context);
+    expect(lastView(first.frame)).toMatchObject({
+      view: "notice",
+      refusal: "navigated",
+      scan: true,
+    });
+    // The tab's page went to another document meanwhile.
+    browser.openTabs = [tab];
+    browser.onCapture = () => {
+      const top = browser.frames.get(1)?.find((f) => f.frameId === 0);
+      if (top) top.documentId = "doc-next";
+    };
+    browser.commands.onCommand.emit("scan-qr", tab);
+    const second = await card(context, 2);
+    expect(lastView(second.frame)).toMatchObject({ view: "notice", refusal: "navigated" });
+    expect(browser.captured).toHaveLength(2);
+    // The tab was not its window's active one in the first place: no capture.
+    browser.onCapture = null;
+    browser.openTabs = [{ ...tab, active: false }, other];
+    browser.commands.onCommand.emit("scan-qr", tab);
+    const third = await card(context, 3);
+    expect(lastView(third.frame)).toMatchObject({ view: "notice", refusal: "navigated" });
+    expect(browser.captured).toHaveLength(2);
+    expect(app.requests.some((r) => r.op === "scan_qr")).toBe(false);
+  });
+
+  it("copies the code, fills it into the page, or says the page has no field for it", async () => {
+    const context = await setup();
+    const { browser, app, clock, contentGot, codeIn } = context;
+    app.handlers.scan_qr = () => scanned(clock, { copied: false });
+    app.handlers.scanned_code = (request) =>
+      scanned(clock, { code: "654321", copied: request.copy === true });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame, token } = await card(context);
+    expect(scannedView(frame)).not.toHaveProperty("copied");
+    click(frame, "copy");
+    await vi.waitFor(() =>
+      expect(scannedView(frame)).toMatchObject({ code: "654321", copied: true }),
+    );
+    expect(app.requests.at(-1)).toEqual({
+      req: expect.any(Number),
+      op: "scanned_code",
+      entry_id: ENTRY,
+      ...PAGE,
+      copy: true,
+    });
+    // No field for the code: the card says so; the code is still the one copied.
+    codeIn.value = { code: false };
+    click(frame, "fill");
+    await vi.waitFor(() =>
+      expect(scannedView(frame)).toMatchObject({ missing: true, copied: true }),
+    );
+    expect(contentGot.findLast((m) => m.kind === "fill.otp")).toEqual({
+      kind: "fill.otp",
+      code: "654321",
+      submit: false,
+      focused: true,
+    });
+    expect(app.requests.at(-1)).toMatchObject({ op: "scanned_code", entry_id: ENTRY, copy: false });
+    // In: the card goes, held a moment where it was (the click's).
+    codeIn.value = { code: true };
+    click(frame, "fill");
+    await vi.waitFor(() =>
+      expect(contentGot.findLast((m) => m.kind === "frame.close")).toEqual({
+        kind: "frame.close",
+        token,
+        hold: true,
+      }),
+    );
+  });
+
+  it("links the account to the site's login without a code, and words a refusal in the card", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.scan_qr = () =>
+      scanned(clock, { link: { item_id: ITEM, title: "GitHub", username: "octocat" } });
+    app.handlers.link_scanned = () => ({});
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame } = await card(context);
+    expect(scannedView(frame).link).toEqual({ title: "GitHub", username: "octocat" });
+    click(frame, "link_code");
+    await vi.waitFor(() =>
+      expect(scannedView(frame)).toMatchObject({ linked: "GitHub", link: null }),
+    );
+    expect(app.requests.at(-1)).toEqual({
+      req: expect.any(Number),
+      op: "link_scanned",
+      entry_id: ENTRY,
+      item_id: ITEM,
+      ...PAGE,
+    });
+    app.handlers.scanned_code = () => ({ error: "rate_limited" });
+    click(frame, "copy");
+    await vi.waitFor(() => expect(scannedView(frame)).toMatchObject({ error: "rate_limited" }));
+    // A scan Lockra no longer gives codes for: said, and gone.
+    app.handlers.scanned_code = () => ({ error: "no_match" });
+    click(frame, "copy");
+    await vi.waitFor(() => expect(scannedView(frame)).toMatchObject({ error: "no_match" }));
+    click(frame, "copy");
+    await vi.waitFor(() => expect(frame.closed).toBe(true));
+    expect(scans(context)).toHaveLength(2);
+  });
+
+  it("shows the next code as one ends, and goes once Lockra gives the account's codes no more", async () => {
+    const context = await setup();
+    const { browser, app, clock, contentGot } = context;
+    // Five minutes in the app, forty-five seconds here.
+    const until = clock.now() + 45_000;
+    app.handlers.scan_qr = () => scanned(clock, { until_ms: until });
+    let next = 0;
+    app.handlers.scanned_code = () =>
+      scanned(clock, { code: String(222_000 + ++next), copied: false, until_ms: until });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame, token } = await card(context);
+    const first = scannedView(frame);
+    clock.advance((first.validUntil ?? 0) - clock.now());
+    await vi.waitFor(() => expect(scannedView(frame).code).toBe("222001"));
+    expect(scans(context).at(-1)).toMatchObject({ entry_id: ENTRY, ...PAGE, copy: false });
+    const second = scannedView(frame);
+    expect([second.validFrom, second.validUntil]).toEqual([
+      first.validUntil,
+      (first.validUntil ?? 0) + 30_000,
+    ]);
+    expect(second).not.toHaveProperty("copied");
+    clock.advance((second.validUntil ?? 0) - clock.now());
+    await vi.waitFor(() => expect(scannedView(frame).code).toBe("222002"));
+    // Past the five minutes: the card goes with no code asked for.
+    clock.advance(until - clock.now());
+    await vi.waitFor(() =>
+      expect(contentGot.some((m) => m.kind === "frame.close" && m.token === token)).toBe(true),
+    );
+    expect(scans(context)).toHaveLength(2);
+  });
+
+  it("asks for a short time step's next code at most every five seconds", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // A step of one second, which a page's QR code may say.
+    const step = (code: string) => {
+      const at = clock.now();
+      return scanned(clock, { code, valid_from_ms: at, valid_until_ms: at + 1_000 });
+    };
+    app.handlers.scan_qr = () => step("111111");
+    app.handlers.scanned_code = () => ({ ...step("222222"), copied: false });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame } = await card(context);
+    clock.advance(1_000);
+    await settle();
+    expect(scans(context)).toEqual([]);
+    clock.advance(4_000);
+    await vi.waitFor(() => expect(scannedView(frame).code).toBe("222222"));
+    expect(scans(context)).toHaveLength(1);
+    clock.advance(4_000);
+    await settle();
+    expect(scans(context)).toHaveLength(1);
+    clock.advance(1_000);
+    await vi.waitFor(() => expect(scans(context)).toHaveLength(2));
+  });
+
+  it("asks for no next code while the card's tab is in the background, and asks as it comes back", async () => {
+    const context = await setup();
+    const { browser, app, clock, contentGot } = context;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const until = clock.now() + 5 * 60_000;
+    app.handlers.scan_qr = () => scanned(clock, { until_ms: until });
+    app.handlers.scanned_code = () =>
+      scanned(clock, { code: "444444", copied: false, until_ms: until });
+    const tab = { ...browser.openTabs[0] };
+    const other = { id: 2, url: "https://other.example/", active: true, windowId: 1 };
+    browser.commands.onCommand.emit("scan-qr", tab);
+    const { frame, token } = await card(context);
+    const first = scannedView(frame);
+    // Another tab of the window comes to the front: the card's code ends unseen, none is asked.
+    browser.openTabs = [{ ...tab, active: false }, other];
+    clock.advance((first.validUntil ?? 0) - clock.now());
+    await settle();
+    expect(scans(context)).toEqual([]);
+    // Back to the front: the next code at once.
+    browser.openTabs = [tab, { ...other, active: false }];
+    browser.tabs.onActivated.emit({ tabId: 1, windowId: 1 });
+    await vi.waitFor(() => expect(scannedView(frame).code).toBe("444444"));
+    expect(scans(context)).toHaveLength(1);
+    // In the background again until the five minutes are over: the card goes all the same.
+    browser.openTabs = [{ ...tab, active: false }, other];
+    for (let at = clock.now() + 30_000; at < until; at += 30_000) {
+      clock.advance(at - clock.now());
+      await settle();
+    }
+    clock.advance(until - clock.now());
+    await vi.waitFor(() =>
+      expect(contentGot.some((m) => m.kind === "frame.close" && m.token === token)).toBe(true),
+    );
+    expect(scans(context)).toHaveLength(1);
+  });
+
+  it("a next code Lockra refuses closes the card when the account is gone, or says why", async () => {
+    const context = await setup();
+    const { browser, app, clock, contentGot } = context;
+    const until = clock.now() + 5 * 60_000;
+    app.handlers.scan_qr = () => scanned(clock, { until_ms: until });
+    // Deleted in Lockra meanwhile.
+    app.handlers.scanned_code = () => ({ error: "not_found" });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const first = await card(context);
+    clock.advance((scannedView(first.frame).validUntil ?? 0) - clock.now());
+    await vi.waitFor(() =>
+      expect(contentGot.some((m) => m.kind === "frame.close" && m.token === first.token)).toBe(
+        true,
+      ),
+    );
+    // Paused in Lockra: the card says so, and goes at the end of the five minutes.
+    app.handlers.scan_qr = () => scanned(clock, { until_ms: clock.now() + 5 * 60_000 });
+    app.handlers.scanned_code = () => ({ error: "paused" });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const second = await card(context, 2);
+    const end = scannedView(second.frame).until;
+    clock.advance((scannedView(second.frame).validUntil ?? 0) - clock.now());
+    await vi.waitFor(() => expect(scannedView(second.frame)).toMatchObject({ error: "paused" }));
+    clock.advance(end - clock.now());
+    await vi.waitFor(() =>
+      expect(contentGot.some((m) => m.kind === "frame.close" && m.token === second.token)).toBe(
+        true,
+      ),
+    );
+  });
+
+  it("shows a counter-based code with no window and asks for no next one; it goes after five minutes", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.scan_qr = () =>
+      scanned(clock, { code: "755224", valid_from_ms: null, valid_until_ms: null });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame } = await card(context);
+    expect(scannedView(frame)).toMatchObject({ code: "755224", validFrom: null, validUntil: null });
+    clock.advance(60_000);
+    expect(scans(context)).toEqual([]);
+    clock.advance(4 * 60_000);
+    await vi.waitFor(() => expect(frame.closed).toBe(true));
+    expect(scans(context)).toEqual([]);
+  });
+
+  it("a code of sixty seconds keeps its window in the card and the popup, and the next comes at its end", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    const now = clock.now();
+    const from = now - (now % 60_000);
+    app.handlers.scan_qr = () =>
+      scanned(clock, { valid_from_ms: from, valid_until_ms: from + 60_000 });
+    app.handlers.scanned_code = () =>
+      scanned(clock, {
+        code: "999999",
+        valid_from_ms: from + 60_000,
+        valid_until_ms: from + 120_000,
+      });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame } = await card(context);
+    expect(scannedView(frame)).toMatchObject({ validFrom: from, validUntil: from + 60_000 });
+    const { port, states } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toBeTruthy());
+    expect(states().at(-1)?.scanned).toMatchObject({ validFrom: from, validUntil: from + 60_000 });
+    // Not at thirty seconds: at the window's end.
+    clock.advance(from + 30_000 - clock.now());
+    expect(scans(context)).toEqual([]);
+    clock.advance(from + 60_000 - clock.now());
+    await vi.waitFor(() => expect(scannedView(frame).code).toBe("999999"));
+    await vi.waitFor(() =>
+      expect(states().at(-1)?.scanned).toMatchObject({ code: "999999", validFrom: from + 60_000 }),
+    );
+  });
+
+  it("clears the scan, its card and its timer as Lockra locks and as the tab closes", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.scan_qr = () => scanned(clock);
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const first = await card(context);
+    const timers = clock.pending;
+    browser.tabs.onRemoved.emit(1);
+    expect(clock.pending).toBe(timers - 1);
+    await vi.waitFor(() => expect(first.frame.closed).toBe(true));
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const second = await card(context, 2);
+    const { port, states } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toBeTruthy());
+    await app.lock();
+    await vi.waitFor(() => expect(second.frame.closed).toBe(true));
+    clock.advance(10 * 60_000);
+    expect(scans(context)).toEqual([]);
+    await vi.waitFor(() => expect(states().at(-1)?.screen).toBe("locked"));
+    expect(states().at(-1)?.scanned).toBeNull();
+  });
+
+  it("scans from the popup's button: the card is the popup's, and its fill puts the content script in first", async () => {
+    const context = await setup();
+    const { browser, app, clock, contentGot } = context;
+    browser.probes.set(0, { focused: false, editable: true, framed: false });
+    app.handlers.scan_qr = () => scanned(clock, { copied: false });
+    const { port, states, results } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.site?.fillable).toBe(true));
+    expect(states().at(-1)).toMatchObject({ scanQr: true, scanned: null });
+    port.send({ kind: "scan" });
+    await vi.waitFor(() => expect(results().some((r) => r.action === "scan")).toBe(true));
+    expect(results().at(-1)).toEqual({
+      kind: "result",
+      action: "scan",
+      itemId: "",
+      outcome: "done",
+    });
+    const answer = scanned(clock);
+    expect(states().at(-1)?.scanned).toEqual({
+      site: "www.example.com",
+      issuer: "Example",
+      account: "alice@example.com",
+      added: true,
+      code: "123456",
+      validFrom: answer.valid_from_ms,
+      validUntil: answer.valid_until_ms,
+      until: answer.until_ms,
+      fill: true,
+      link: null,
+    });
+    // No card in the page: the popup is where it shows.
+    expect(contentGot.some((m) => m.kind === "prompt.open")).toBe(false);
+    let injectedThen = -1;
+    app.handlers.scanned_code = (request) => {
+      injectedThen = browser.injected.length;
+      return scanned(clock, { code: "654321", copied: request.copy === true });
+    };
+    const injected = browser.injected.length;
+    port.send({ kind: "scanned.fill" });
+    await vi.waitFor(() =>
+      expect(results().at(-1)).toMatchObject({ action: "fill", outcome: "done" }),
+    );
+    expect(results().at(-1)).toEqual({
+      kind: "result",
+      action: "fill",
+      itemId: ENTRY,
+      outcome: "done",
+      part: "totp",
+    });
+    // Only activeTab: the content script is put in the frame before the code is asked for.
+    expect(injectedThen).toBe(injected + 1);
+    expect(browser.injected.at(-1)).toEqual({
+      target: { tabId: 1, frameIds: [0] },
+      files: ["content.js"],
+    });
+    expect(contentGot.findLast((m) => m.kind === "fill.otp")).toEqual({
+      kind: "fill.otp",
+      code: "654321",
+      submit: false,
+      focused: true,
+    });
+    port.send({ kind: "scanned.copy" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toMatchObject({ copied: true }));
+    expect(scans(context).at(-1)).toMatchObject({ copy: true, ...PAGE });
+    // The page went to another document after the popup opened: nothing is filled.
+    const top = browser.frames.get(1)?.find((f) => f.frameId === 0);
+    if (top) top.documentId = "doc-next";
+    const asked = scans(context).length;
+    port.send({ kind: "scanned.fill" });
+    await vi.waitFor(() =>
+      expect(results().at(-1)).toMatchObject({ action: "scan", outcome: "navigated" }),
+    );
+    expect(scans(context)).toHaveLength(asked);
+  });
+
+  it("links from the popup, and says when the popup's tab has no scan", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.link_scanned = () => ({});
+    const { port, states, results } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().length).toBeGreaterThan(0));
+    port.send({ kind: "scanned.link" });
+    await vi.waitFor(() =>
+      expect(results().at(-1)).toMatchObject({ action: "scan", outcome: "not_found" }),
+    );
+    app.handlers.scan_qr = () =>
+      scanned(clock, { link: { item_id: ITEM, title: "GitHub", username: "octocat" } });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    await card(context);
+    await vi.waitFor(() =>
+      expect(states().at(-1)?.scanned).toMatchObject({ link: { title: "GitHub" } }),
+    );
+    port.send({ kind: "scanned.link" });
+    await vi.waitFor(() =>
+      expect(states().at(-1)?.scanned).toMatchObject({ linked: "GitHub", link: null }),
+    );
+    expect(app.requests.at(-1)).toMatchObject({
+      op: "link_scanned",
+      entry_id: ENTRY,
+      item_id: ITEM,
+      ...PAGE,
+    });
+  });
+
+  it("asks for no code while nothing shows it, and for the current one as a popup opens", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.scan_qr = () => scanned(clock);
+    app.handlers.scanned_code = () => scanned(clock, { code: "333333", copied: false });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    const { frame } = await card(context);
+    const first = scannedView(frame);
+    // The user closed the card: its code's end asks for nothing.
+    frame.send({ kind: "action", action: { type: "close" }, point: null, trusted: true });
+    await vi.waitFor(() => expect(frame.closed).toBe(true));
+    clock.advance((first.validUntil ?? 0) - clock.now());
+    expect(scans(context)).toEqual([]);
+    // A popup on the tab: the code of now, at once.
+    const { port, states } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toMatchObject({ code: "333333" }));
+    expect(scans(context)).toHaveLength(1);
+  });
+
+  it("says in the popup that a page which is no web page cannot be scanned", async () => {
+    const context = await setup();
+    const { browser } = context;
+    browser.openTabs = [{ id: 1, url: "chrome://newtab/", active: true, windowId: 1 }];
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    await vi.waitFor(() => expect(browser.popupOpened).toBe(1));
+    expect(browser.captured).toEqual([]);
+    const { port, states } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toEqual({ failed: "capture_failed" }));
+  });
+
+  it("opens the popup where the page cannot show the card, which shows the scan there; a failure stays a minute", async () => {
+    const context = await setup();
+    const { browser, app, clock } = context;
+    app.handlers.scan_qr = () => scanned(clock);
+    // A page that takes no content script.
+    browser.content.delete("1:0");
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    await vi.waitFor(() => expect(browser.popupOpened).toBe(1));
+    const { port, states } = popup(context);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toMatchObject({ code: "123456" }));
+    app.handlers.scan_qr = () => ({ error: "no_account" });
+    browser.commands.onCommand.emit("scan-qr", browser.openTabs[0]);
+    await vi.waitFor(() => expect(browser.popupOpened).toBe(2));
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toEqual({ failed: "no_account" }));
+    clock.advance(60_000);
+    port.send({ kind: "hello" });
+    await vi.waitFor(() => expect(states().at(-1)?.scanned).toBeNull());
+  });
+
+  it("puts its item in the right-click menu of web pages as the extension installs or the browser starts", async () => {
+    const context = await setup();
+    const { browser } = context;
+    browser.runtime.onInstalled.emit({ reason: "install" });
+    await vi.waitFor(() => expect(browser.menuItems).toHaveLength(1));
+    expect(browser.menuItems[0]).toEqual({
+      id: "lockra-scan-qr",
+      title: "msg:menuScan",
+      contexts: ["image", "page", "frame"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
+    expect(browser.menuCalls).toEqual(["removeAll", "create lockra-scan-qr"]);
+    // Made again from nothing each time; the error of an item made twice at once is read.
+    browser.runtime.onStartup.emit();
+    browser.runtime.onInstalled.emit({ reason: "update" });
+    await vi.waitFor(() => expect(browser.menuCalls).toHaveLength(6));
+    expect(browser.menuItems).toHaveLength(1);
+    await vi.waitFor(() => expect(browser.lastErrorReads).toBe(1));
   });
 });

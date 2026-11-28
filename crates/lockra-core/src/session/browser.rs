@@ -5,23 +5,27 @@
 
 use std::time::Duration;
 
+use data_encoding::BASE64;
 use lockra_autofill::{DomainScope, GeneratorError, OsRandom, PasswordRules, RandomSource, WebUrl, generate};
+use lockra_transfer::{display_label, qr};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::items::{copy_part_text, remember_generated};
-use super::{Core, PhaseState, Session, State, codes_near, current_code, touch_items};
+use super::{Core, OnDuplicate, PhaseState, Session, State, blocking, code_view, codes_near, current_code, one_account, touch_items};
 use crate::browser::BrowserPolicy;
 use crate::browser::{
     Activity, ActivityEvent, BrowserView, CONFIRM_TTL, ClientInfo, ConfirmAction, ConfirmReason, ConfirmView, CopyGeneratedRequest, CopyRequest, DeleteRequest,
-    FillAnswer, FillField, FillRequest, FrameRule, GenerateAnswer, GenerateRequest, ItemSummary, LinkCodeRequest, MAX_FRAME_CHAIN, MAX_PENDING_PAIRS,
-    OtpAnswer, OtpRequest, PAIR_TTL, PairOutcome, PairedExtension, PairedView, PendingConfirm, PendingPair, QueryAnswer, QueryPurpose, QueryRequest, Refusal,
-    SEARCH_MAX, SaveAction, SaveAdvice, SaveRequest, SearchRequest, SessionId, SessionState, SiteMatchingRequest, SiteRuleRequest, StaticKey, StatusAnswer,
-    Trigger, UNLOCK_REQUEST_EVERY, UpdateRequest, choose, cross_origin, domain_scope, listed, matches, offered, page, site_of,
+    FillAnswer, FillField, FillRequest, FrameRule, GenerateAnswer, GenerateRequest, ItemSummary, LinkCodeRequest, LinkOffer, LinkScannedRequest,
+    MAX_FRAME_CHAIN, MAX_PENDING_PAIRS, MAX_SCAN_BYTES, MAX_SCAN_SIDE, OtpAnswer, OtpRequest, PAIR_TTL, PairOutcome, PairedExtension, PairedView,
+    PendingConfirm, PendingPair, QueryAnswer, QueryPurpose, QueryRequest, Refusal, SEARCH_MAX, SaveAction, SaveAdvice, SaveRequest, ScanRequest, Scanned,
+    ScannedAnswer, ScannedCodeRequest, SearchRequest, SessionId, SessionState, SiteMatchingRequest, SiteRuleRequest, StaticKey, StatusAnswer, Trigger,
+    UNLOCK_REQUEST_EVERY, UpdateRequest, choose, cross_origin, domain_scope, listed, matches, offered, page, site_of,
 };
-use crate::error::{CoreResult, ErrorCode};
+use crate::entry::Entry;
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::item::{Matching, Protection, Purpose, SiteRuleKind, Tri, VaultItem};
 use crate::logins::{CopyPart, ItemDraft, ItemPatch, SecretChange, UrlDraft};
 use crate::settings::Settings;
@@ -396,7 +400,194 @@ impl Core {
             policy: policy(vault),
             items: u32::try_from(vault.data.items.iter().filter(|i| offered(i)).count()).unwrap_or(u32::MAX),
             paused: st.browser.paused.contains(&state.pairing),
+            scan_qr: true,
         })
+    }
+
+    /// Add the account of the QR code in a capture of the tab's page (the menu, the command, the
+    /// popup's button), or answer the one Lockra has already (`added` false), with its code. The
+    /// capture counts with the fills before it is read, is decoded in memory on the blocking pool,
+    /// and is kept nowhere. The session may then ask for that account's code on the scan's site
+    /// for [`SCAN_FOLLOW_UP`] (`browser_scanned_code`), and link it to the login offered there
+    /// without a code (`browser_link_scanned`). Adding it does not restart the idle timer.
+    pub async fn browser_scan_qr(&self, session: SessionId, request: ScanRequest) -> Result<ScannedAnswer, Refusal> {
+        let frame = Frame::of(&request.facts)?;
+        if !frame.top_level() {
+            return Err(Refusal::Invalid);
+        }
+        let image = scan_image(&request.image)?;
+        drop(request);
+        let site = site_of(&frame.frame);
+        {
+            let mut guard = self.lock();
+            let st = &mut *guard;
+            active(st, session, false)?;
+            if !st.browser.sessions.get_mut(&session.0).is_some_and(|s| s.secret(&site, Instant::now())) {
+                return Err(self.pause(st, session, &site));
+            }
+        }
+        let texts = blocking(move || qr::decode_image_within(&image, MAX_SCAN_SIDE).map_err(|_| CoreError::from(ErrorCode::ImportUnreadable)))
+            .await
+            .map_err(|_| Refusal::Invalid)?;
+        let (origin, auth) = one_account(&texts).map_err(|error| match error.code {
+            ErrorCode::SeveralAccounts => Refusal::SeveralAccounts,
+            _ => Refusal::NoAccount,
+        })?;
+        drop(texts);
+        let entry = Entry::from_auth(auth, origin, self.now_ms());
+        // A vault that cannot be written is not the request's fault.
+        let (entry_id, added) = self.insert_entry(entry, true, OnDuplicate::Reuse).map_err(|error| match error.code {
+            ErrorCode::Locked => Refusal::Locked,
+            _ => Refusal::Unavailable,
+        })?;
+        let (now, now_ms) = (Instant::now(), self.now_ms());
+        let (answer, clear_after) = {
+            let mut guard = self.lock();
+            let st = &mut *guard;
+            // Paused while the capture was read: the scan was let in before, and its account is
+            // in the vault now; it gets its answer and its line in the activity.
+            let (vault, _) = active(st, session, true)?;
+            let entry = vault.data.get(entry_id).ok_or(Refusal::NotFound)?;
+            let code = code_view(entry, now_ms);
+            let (issuer, account) = (entry.issuer.clone(), entry.account.clone());
+            let (fill, link) = scanned_options(vault, &frame);
+            let copy = policy(vault).copy_otp;
+            let scan = Scanned { entry: entry_id, site: site.clone(), at: now, at_ms: now_ms, added };
+            let until_ms = scan.until_ms();
+            if let Some(state) = st.browser.sessions.get_mut(&session.0) {
+                state.scanned(scan);
+            }
+            // A clipboard that fails leaves the code uncopied: the account is in Lockra all the same.
+            let clear_after = if copy { self.copy_secret(st, &code.code).ok() } else { None };
+            if added {
+                self.record(st, session, &site, ActivityEvent::CodeAdded, None, Some(display_label(&issuer, &account)));
+            }
+            if clear_after.is_some() {
+                self.record(st, session, &site, ActivityEvent::Copied, None, Some(display_label(&issuer, &account)));
+            }
+            let answer = ScannedAnswer {
+                entry_id,
+                issuer,
+                account,
+                added,
+                code: code.code,
+                valid_from_ms: code.valid_from_ms,
+                valid_until_ms: code.valid_until_ms,
+                copied: clear_after.is_some(),
+                fill,
+                link,
+                until_ms,
+            };
+            (answer, clear_after)
+        };
+        self.changed();
+        if let Some(clear_after) = clear_after {
+            self.notice(Notice::Copied { entry_id, clear_after_s: clear_after });
+        }
+        Ok(answer)
+    }
+
+    /// The code of an account this session's scan answered in the last [`SCAN_FOLLOW_UP`], for a
+    /// frame of a page of the scan's site: again as its time step ends, to fill into that frame
+    /// (`fill` says whether it may), or (`copy`) on the clipboard, written by the app and cleared
+    /// as a code is. It counts with the fills.
+    pub fn browser_scanned_code(&self, session: SessionId, request: ScannedCodeRequest) -> Result<ScannedAnswer, Refusal> {
+        let frame = Frame::of(&request.facts)?;
+        let site = site_of(&frame.frame);
+        let (now, now_ms) = (Instant::now(), self.now_ms());
+        let (answer, clear_after) = {
+            let mut guard = self.lock();
+            let st = &mut *guard;
+            let (vault, state) = active(st, session, false)?;
+            let scan = state.scanned_lately(request.entry_id, &site_of(&frame.top), now).cloned().ok_or(Refusal::NoMatch)?;
+            let entry = vault.data.get(request.entry_id).ok_or(Refusal::NotFound)?;
+            let code = code_view(entry, now_ms);
+            let (issuer, account) = (entry.issuer.clone(), entry.account.clone());
+            let (fill, link) = scanned_options(vault, &frame);
+            // The card's next code, or one to fill, counts as a query: it is the code of the
+            // account the page itself showed, and a card that follows a short time step must not
+            // pause the extension. A copy counts with the fills, as every clipboard write does.
+            let counted = st.browser.sessions.get_mut(&session.0).is_some_and(|s| if request.copy { s.secret(&site, now) } else { s.query(now) });
+            if !counted {
+                return Err(self.pause(st, session, &site));
+            }
+            let clear_after = if request.copy {
+                let clear_after = self.copy_secret(st, &code.code)?;
+                self.record(st, session, &site, ActivityEvent::Copied, None, Some(display_label(&issuer, &account)));
+                Some(clear_after)
+            } else {
+                None
+            };
+            let answer = ScannedAnswer {
+                entry_id: request.entry_id,
+                issuer,
+                account,
+                added: scan.added,
+                code: code.code,
+                valid_from_ms: code.valid_from_ms,
+                valid_until_ms: code.valid_until_ms,
+                copied: request.copy,
+                fill,
+                link,
+                until_ms: scan.until_ms(),
+            };
+            (answer, clear_after)
+        };
+        if let Some(clear_after) = clear_after {
+            self.changed();
+            self.notice(Notice::Copied { entry_id: request.entry_id, clear_after_s: clear_after });
+        }
+        Ok(answer)
+    }
+
+    /// Link the account this session's scan answered (in the last [`SCAN_FOLLOW_UP`], on the
+    /// page's site) to a login offered for the frame that has no code yet (the card's 「关联」): the
+    /// login's next sign-in on the site fills the code. Only in the page itself or a frame of its
+    /// own site; it counts as a query, and the change syncs as one made in Lockra, without
+    /// restarting the idle timer.
+    pub fn browser_link_scanned(&self, session: SessionId, request: LinkScannedRequest) -> Result<(), Refusal> {
+        let frame = Frame::of(&request.facts)?;
+        if frame.cross_origin() {
+            return Err(Refusal::CrossOrigin);
+        }
+        let site = site_of(&frame.frame);
+        let now = Instant::now();
+        let title = {
+            let mut guard = self.lock();
+            let st = &mut *guard;
+            let (vault, state) = active(st, session, false)?;
+            if state.scanned_lately(request.entry_id, &site_of(&frame.top), now).is_none() {
+                return Err(Refusal::NoMatch);
+            }
+            if vault.data.get(request.entry_id).is_none() {
+                return Err(Refusal::NotFound);
+            }
+            let (_, found) = matches(&vault.data, &frame.frame, &policy(vault));
+            if !found.iter().any(|(id, _)| *id == request.item_id) {
+                return Err(Refusal::NoMatch);
+            }
+            let item = vault.data.items.iter().find(|i| i.id == request.item_id).ok_or(Refusal::NotFound)?;
+            // A code linked already is the user's to change, in Lockra.
+            if item.totp_entry.is_some() {
+                return Err(Refusal::Invalid);
+            }
+            let title = item.title.clone();
+            if !st.browser.sessions.get_mut(&session.0).is_some_and(|s| s.query(now)) {
+                return Err(self.pause(st, session, &site));
+            }
+            title
+        };
+        let patch = ItemPatch { totp_entry: Some(Some(request.entry_id)), ..ItemPatch::default() };
+        self.update_item(request.item_id, patch, true).map_err(|error| match error.code {
+            ErrorCode::Locked => Refusal::Locked,
+            _ => Refusal::Invalid,
+        })?;
+        {
+            let mut guard = self.lock();
+            self.record(&mut guard, session, &site, ActivityEvent::CodeLinked, Some(request.item_id), Some(title));
+        }
+        self.changed();
+        Ok(())
     }
 
     /// The logins for a frame, without secrets; for a submitted form, whether to offer saving it.
@@ -1351,6 +1542,42 @@ fn summary(item: &VaultItem, downgrade: bool, matches: bool) -> ItemSummary {
         downgrade,
         matches,
     }
+}
+
+/// A scan's capture, decoded from its base64; `invalid` when it is not base64, is empty, or is
+/// over [`MAX_SCAN_BYTES`] (a text too long for that is not decoded at all).
+fn scan_image(text: &str) -> Result<Zeroizing<Vec<u8>>, Refusal> {
+    if text.len() > BASE64.encode_len(MAX_SCAN_BYTES) {
+        return Err(Refusal::Invalid);
+    }
+    let bytes = Zeroizing::new(BASE64.decode(text.as_bytes()).map_err(|_| Refusal::Invalid)?);
+    if bytes.is_empty() || bytes.len() > MAX_SCAN_BYTES {
+        return Err(Refusal::Invalid);
+    }
+    Ok(bytes)
+}
+
+/// What a scanned account's code may do in `frame`: be filled there (the policy fills codes,
+/// neither the frame nor the page is on the never-fill list, and the frame is of the page's site),
+/// and be linked to the one login offered there, at no downgrade to `http`, that has no code (none
+/// in a frame of another site, where linking is refused).
+fn scanned_options(vault: &Session, frame: &Frame) -> (bool, Option<LinkOffer>) {
+    let data = &vault.data;
+    let policy = policy(vault);
+    let cross = frame.cross_origin();
+    let never_fill = listed(data, SiteRuleKind::NeverFill, &frame.frame) || listed(data, SiteRuleKind::NeverFill, &frame.top);
+    let fill = policy.fill_otp && !never_fill && !cross;
+    if cross {
+        return (fill, None);
+    }
+    let (_, found) = matches(data, &frame.frame, &policy);
+    let mut codeless =
+        found.iter().filter(|(_, downgrade)| !downgrade).filter_map(|(id, _)| data.items.iter().find(|i| i.id == *id)).filter(|i| i.totp_entry.is_none());
+    let link = match (codeless.next(), codeless.next()) {
+        (Some(item), None) => Some(LinkOffer { item_id: item.id, title: item.title.clone(), username: username_of(item) }),
+        _ => None,
+    };
+    (fill, link)
 }
 
 /// The name a form gets: the user name, or the email address when there is none.

@@ -39,10 +39,18 @@ pub fn svg(data: &str) -> Result<Zeroizing<String>, QrError> {
 /// The text of every QR code in a PNG, JPEG or WebP image, in the order they were found. An
 /// image with no readable code yields an empty list.
 pub fn decode_image(bytes: &[u8]) -> Result<Vec<Zeroizing<String>>, ImageError> {
+    decode_image_within(bytes, MAX_SIDE)
+}
+
+/// [`decode_image`] for an image of at most `max_side` pixels a side (and never more than
+/// [`MAX_SIDE`]): one whose header says more is `Unreadable` before anything is decoded. The
+/// browser extension's captures are held to 4096.
+pub fn decode_image_within(bytes: &[u8], max_side: u32) -> Result<Vec<Zeroizing<String>>, ImageError> {
+    let side = max_side.min(MAX_SIDE);
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| ImageError::Unreadable)?;
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
     reader.limits(limits);
     let luma = reader.decode().map_err(|_| ImageError::Unreadable)?.to_luma8();
     Ok(decode_luma(&luma))
@@ -197,5 +205,23 @@ pub(crate) mod tests {
         let blank = GrayImage::from_pixel(300, 300, Luma([255]));
         assert!(decode_image(&png(&blank)).unwrap().is_empty());
         assert_eq!(decode_image(b"not an image").unwrap_err(), ImageError::Unreadable);
+    }
+
+    #[test]
+    fn an_image_over_the_side_asked_for_is_not_decoded() {
+        let data = "otpauth://totp/Page:me?secret=JBSWY3DPEHPK3PXP";
+        let code = render(data, 4);
+        let side = code.width();
+        assert_eq!(decode_image_within(&png(&code), side).unwrap().iter().map(|t| t.as_str()).collect::<Vec<_>>(), [data]);
+        assert_eq!(decode_image_within(&png(&code), side - 1).unwrap_err(), ImageError::Unreadable);
+        // Its header is enough: a wide strip is refused, and so is a tall one, whatever they hold.
+        let wide = GrayImage::from_pixel(4097, 8, Luma([255]));
+        assert_eq!(decode_image_within(&png(&wide), 4096).unwrap_err(), ImageError::Unreadable);
+        let tall = GrayImage::from_pixel(8, 4097, Luma([255]));
+        assert_eq!(decode_image_within(&jpeg(&tall, 80), 4096).unwrap_err(), ImageError::Unreadable);
+        assert!(decode_image(&png(&wide)).unwrap().is_empty(), "within the usual limit");
+        // Never more than the usual limit, whatever is asked.
+        let over = GrayImage::from_pixel(MAX_SIDE + 1, 1, Luma([255]));
+        assert_eq!(decode_image_within(&png(&over), u32::MAX).unwrap_err(), ImageError::Unreadable);
     }
 }

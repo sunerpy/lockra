@@ -7,8 +7,9 @@ use std::time::Duration;
 use super::*;
 use crate::browser::{
     ActivityEvent, BrowserPolicy, ClientInfo, ConfirmAction, ConfirmReason, CopyGeneratedRequest, CopyRequest, DeleteRequest, FILLS_PER_MINUTE, FillRequest,
-    FrameFacts, FrameRule, GenerateRequest, GenerateSave, LinkCodeRequest, OtpRequest, QUERIES_PER_MINUTE, QueryPurpose, QueryRequest, Refusal,
-    SITES_PER_TEN_MINUTES, SaveAction, SaveAdvice, SaveRequest, SearchRequest, SessionId, SiteMatchingRequest, SiteRuleRequest, Trigger, UpdateRequest,
+    FrameFacts, FrameRule, GenerateRequest, GenerateSave, LinkCodeRequest, LinkOffer, LinkScannedRequest, MAX_SCAN_BYTES, OtpRequest, QUERIES_PER_MINUTE,
+    QueryPurpose, QueryRequest, Refusal, SCAN_FOLLOW_UP, SITES_PER_TEN_MINUTES, SaveAction, SaveAdvice, SaveRequest, ScanRequest, ScannedAnswer,
+    ScannedCodeRequest, SearchRequest, SessionId, SiteMatchingRequest, SiteRuleRequest, Trigger, UpdateRequest,
 };
 use crate::item::{Matching, Protection, SiteRule, SiteRuleKind, Tri};
 use crate::logins::{CopyPart, ItemDraft, ItemPatch, RevealParts, SecretChange, UrlDraft};
@@ -938,7 +939,19 @@ async fn a_busy_extension_does_not_keep_the_vault_open() {
     let (_, session) = paired(&h).await;
     let id = h.core.item_add(login("GitHub", "octocat", "https://github.com/", Matching::Domain)).unwrap();
     let minutes = u64::from(h.core.state().settings.auto_lock_minutes);
+    // A login without a code on a site of its own for each minute, for the scanned account to link.
+    let sites: Vec<Uuid> =
+        (0..minutes).map(|n| h.core.item_add(login(&format!("Site {n}"), "me", &format!("https://site{n}.example/"), Matching::Domain)).unwrap()).collect();
     for minute in 0..minutes {
+        // A QR code on a page: a new account each minute (the vault still open), its code copied,
+        // the account linked to the page's login.
+        let page = format!("https://site{minute}.example/two-factor");
+        let secret = lockra_otp::base32::encode(&[u8::try_from(minute).unwrap() + 1; 10]);
+        let scanned = h.core.browser_scan_qr(session, scan_at(&page, &otpauth("Site", "me", &secret))).await.unwrap();
+        assert!(scanned.added, "a new account each time");
+        h.core.browser_scanned_code(session, scanned_code(scanned.entry_id, &page, true)).unwrap();
+        let link = LinkScannedRequest { entry_id: scanned.entry_id, item_id: sites[usize::try_from(minute).unwrap()], facts: facts(&page) };
+        h.core.browser_link_scanned(session, link).unwrap();
         advance(Duration::from_secs(60)).await;
         let _ = h.core.browser_query(session, QueryRequest { facts: facts("https://github.com/"), ..QueryRequest::default() });
         let _ = h.core.browser_fill(session, fill_at("https://github.com/")).await;
@@ -1255,4 +1268,361 @@ async fn a_fill_leaves_no_secret_in_the_state() {
     for secret in [PASSWORD, "pin-4242", answer.otp.as_deref().unwrap()] {
         assert!(!state.contains(secret), "{secret} in the state");
     }
+}
+
+// ---- a QR code on the page ------------------------------------------------------------------
+
+/// A capture of the tab at `url` showing a QR code of `data`.
+fn scan_at(url: &str, data: &str) -> ScanRequest {
+    image_at(url, &png_of_qr(data))
+}
+
+/// A capture of the tab at `url` that is `image`.
+fn image_at(url: &str, image: &[u8]) -> ScanRequest {
+    ScanRequest { facts: facts(url), image: pw(&data_encoding::BASE64.encode(image)) }
+}
+
+fn scanned_code(entry_id: Uuid, url: &str, copy: bool) -> ScannedCodeRequest {
+    ScannedCodeRequest { entry_id, facts: facts(url), copy }
+}
+
+/// The code `secret` (Base32) shows in the 30-second step that began at `from_ms`.
+fn code_at(secret: &str, from_ms: u64) -> String {
+    totp(&lockra_otp::base32::decode(secret).unwrap(), from_ms, Period::THIRTY, Algorithm::Sha1, Digits::SIX)
+}
+
+const PAGE: &str = "https://github.com/settings/two_factor_authentication/setup";
+
+#[tokio::test(start_paused = true)]
+async fn the_qr_code_on_a_page_adds_its_account_with_its_code() {
+    let mut h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    assert!(h.core.browser_status(session).unwrap().scan_qr, "the status says this Lockra scans");
+    let _ = h.notices();
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap();
+    let state = h.core.state();
+    let entry = state.entries.iter().find(|e| e.id == answer.entry_id).unwrap();
+    assert_eq!((entry.issuer.as_str(), entry.account.as_str(), entry.origin), ("GitHub", "octocat", lockra_transfer::Origin::Uri));
+    assert_eq!((answer.issuer.as_str(), answer.account.as_str(), answer.added), ("GitHub", "octocat", true));
+    // The code of now, with its time step, and how long the card may ask again.
+    let (from, until) = (answer.valid_from_ms.unwrap(), answer.valid_until_ms.unwrap());
+    assert_eq!((from % 30_000, until - from), (0, 30_000));
+    assert!(from <= T0 && T0 < until, "the step of now");
+    assert_eq!(answer.code, code_at(SECRET, from));
+    assert!((T0 + 300_000..T0 + 301_000).contains(&answer.until_ms), "{}", answer.until_ms);
+    // The policy copies codes and fills them; nothing to link on the page.
+    assert!(answer.copied && answer.fill && answer.link.is_none(), "{answer:?}");
+    assert_eq!(h.clipboard.current().as_deref(), Some(answer.code.as_str()));
+    assert_eq!(h.notices(), [Notice::Copied { entry_id: answer.entry_id, clear_after_s: Some(30) }]);
+    // The newest first: the account added, then its code copied by the policy.
+    let recorded: Vec<_> = state.browser.activity[..2].iter().map(|a| (a.event, a.site.as_str(), a.title.as_deref(), a.item_id)).collect();
+    assert_eq!(
+        recorded,
+        [(ActivityEvent::Copied, "github.com", Some("GitHub: octocat"), None), (ActivityEvent::CodeAdded, "github.com", Some("GitHub: octocat"), None)]
+    );
+    // From a Google Authenticator export code of one account, as from Google.
+    let google = super::add_one::google(&[("Google", "MFRGGZDF")]);
+    let answer = h.core.browser_scan_qr(session, scan_at("https://myaccount.google.com/two-step-verification", &google)).await.unwrap();
+    let entry = h.core.state().entries.into_iter().find(|e| e.id == answer.entry_id).unwrap();
+    assert_eq!((entry.issuer.as_str(), entry.origin), ("Google", lockra_transfer::Origin::Google));
+    // No secret in the state.
+    assert!(!serde_json::to_string(&h.core.state()).unwrap().contains(&answer.code));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_lockra_has_already_is_answered_not_added_again() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let id = h.core.add_uri(&otpauth("GitHub", "octocat", SECRET)).unwrap();
+    let activity = h.core.state().browser.activity.len();
+    // The same secret and parameters under other names: the same account, with the vault's names.
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("Renamed", "someone", SECRET))).await.unwrap();
+    assert_eq!((answer.entry_id, answer.added, answer.issuer.as_str(), answer.account.as_str()), (id, false, "GitHub", "octocat"));
+    assert_eq!(answer.code, code_at(SECRET, answer.valid_from_ms.unwrap()));
+    assert_eq!(h.core.state().entries.len(), 1);
+    // Nothing added; the code the policy copied is in the activity, as every copy is.
+    let state = h.core.state();
+    assert_eq!(state.browser.activity.len(), activity + 1);
+    assert_eq!((state.browser.activity[0].event, state.browser.activity[0].title.as_deref()), (ActivityEvent::Copied, Some("GitHub: octocat")));
+    // Its code all the same, which the card copies and fills.
+    let again = h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)).unwrap();
+    assert_eq!((again.code.as_str(), again.added), (answer.code.as_str(), false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_scans_of_one_new_account_at_once_add_it_once() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let qr = otpauth("Twice", "me", SECRET);
+    let (a, b) = tokio::join!(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)), h.core.browser_scan_qr(session, scan_at(PAGE, &qr)));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(a.entry_id, b.entry_id);
+    let mut added = [a.added, b.added];
+    added.sort_unstable();
+    assert_eq!(added, [false, true], "exactly one added it");
+    assert_eq!(h.core.state().entries.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_code_s_time_step_is_the_account_s_and_an_hotp_account_has_none() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let slow = "otpauth://totp/Slow:me?secret=MZXW6YTBOI&period=60&issuer=Slow";
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, slow)).await.unwrap();
+    let (from, until) = (answer.valid_from_ms.unwrap(), answer.valid_until_ms.unwrap());
+    assert_eq!((from % 60_000, until - from), (0, 60_000));
+    let secret = lockra_otp::base32::decode("MZXW6YTBOI").unwrap();
+    assert_eq!(answer.code, totp(&secret, from, Period::new(60).unwrap(), Algorithm::Sha1, Digits::SIX));
+    let again = h.core.browser_scanned_code(session, scanned_code(answer.entry_id, PAGE, false)).unwrap();
+    assert_eq!((again.valid_from_ms, again.valid_until_ms), (Some(from), Some(until)));
+    // RFC 4226's secret at counter 0.
+    let counter = "otpauth://hotp/Bank:me?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0";
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, counter)).await.unwrap();
+    assert_eq!((answer.code.as_str(), answer.valid_from_ms, answer.valid_until_ms), ("755224", None, None));
+    let again = h.core.browser_scanned_code(session, scanned_code(answer.entry_id, PAGE, false)).unwrap();
+    assert_eq!((again.code.as_str(), again.valid_from_ms, again.valid_until_ms), ("755224", None, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_adds_one_account_or_nothing() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_luma8(64, 64).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    let blank = out.into_inner();
+    assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, &blank)).await, Err(Refusal::NoAccount));
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "https://example.com/not-an-account")).await, Err(Refusal::NoAccount));
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "otpauth://totp/A:b?secret=GEZDGNBV&algorithm=MD5")).await, Err(Refusal::NoAccount));
+    let two = super::add_one::google(&[("G1", "GEZDGNBV"), ("G2", "MZXW6YTBOI")]);
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &two)).await, Err(Refusal::SeveralAccounts));
+    // What is no image, no base64, too large, nothing at all, or not the tab's page.
+    assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, b"not an image")).await, Err(Refusal::Invalid));
+    let not_base64 = ScanRequest { facts: facts(PAGE), image: pw("data:image/png;base64,iVBORw0KGgo=") };
+    assert_eq!(h.core.browser_scan_qr(session, not_base64).await, Err(Refusal::Invalid));
+    assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, &[])).await, Err(Refusal::Invalid));
+    let mut over = png_of_qr(&otpauth("Big", "me", SECRET));
+    over.resize(MAX_SCAN_BYTES + 1, 0);
+    assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, &over)).await, Err(Refusal::Invalid));
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_luma8(4097, 1).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, &out.into_inner())).await, Err(Refusal::Invalid), "over 4096 pixels a side");
+    let framed = FrameFacts { frame_url: PAGE.into(), top_url: "https://example.org/".into(), frame_chain: Vec::new() };
+    let in_frame = ScanRequest { facts: framed, ..scan_at(PAGE, &otpauth("Framed", "me", SECRET)) };
+    assert_eq!(h.core.browser_scan_qr(session, in_frame).await, Err(Refusal::Invalid));
+    let nested = FrameFacts { frame_url: PAGE.into(), top_url: PAGE.into(), frame_chain: vec!["https://github.com/".into()] };
+    let nested = ScanRequest { facts: nested, ..scan_at(PAGE, &otpauth("Nested", "me", SECRET)) };
+    assert_eq!(h.core.browser_scan_qr(session, nested).await, Err(Refusal::Invalid));
+    assert_eq!(h.core.browser_scan_qr(session, scan_at("about:blank", &otpauth("Blank", "me", SECRET))).await, Err(Refusal::Invalid));
+    assert!(h.core.state().entries.is_empty(), "nothing added");
+    // Exactly the limit: the code is read.
+    let mut full = png_of_qr(&otpauth("Full", "me", SECRET));
+    full.resize(MAX_SCAN_BYTES, 0);
+    assert!(h.core.browser_scan_qr(session, image_at(PAGE, &full)).await.unwrap().added);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_waits_while_locked_paused_or_unpaired_and_counts_with_the_fills() {
+    let h = Harness::unlocked().await;
+    let (pairing, session) = paired(&h).await;
+    let qr = otpauth("GitHub", "octocat", SECRET);
+    for _ in 0..FILLS_PER_MINUTE {
+        h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap();
+    }
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await, Err(Refusal::RateLimited), "the eleventh");
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await, Err(Refusal::Paused));
+    h.core.browser_resume().unwrap();
+    advance(Duration::from_secs(61)).await;
+    h.core.activity();
+    // The card's copies count with them too. Its next codes count as queries: a card that
+    // follows a time step of a second for a minute does not pause the extension.
+    let id = h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap().entry_id;
+    for _ in 0..60 {
+        h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)).unwrap();
+    }
+    for _ in 1..FILLS_PER_MINUTE {
+        h.core.browser_scanned_code(session, scanned_code(id, PAGE, true)).unwrap();
+    }
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, true)), Err(Refusal::RateLimited));
+    h.core.browser_resume().unwrap();
+    h.core.browser_unpair(pairing).unwrap();
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await, Err(Refusal::NotPaired));
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)), Err(Refusal::NotPaired));
+    let (_, session) = paired(&h).await;
+    h.core.lock_vault();
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await, Err(Refusal::Locked));
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, true)), Err(Refusal::Locked));
+    let link = LinkScannedRequest { entry_id: id, item_id: Uuid::new_v4(), facts: facts(PAGE) };
+    assert_eq!(h.core.browser_link_scanned(session, link), Err(Refusal::Locked));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_let_in_before_a_pause_gets_its_answer_and_its_line() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let first = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap().entry_id;
+    // While the second scan's capture is read, the card's copies pause the extension.
+    let copies = async {
+        for _ in 0..FILLS_PER_MINUTE {
+            h.core.browser_scanned_code(session, scanned_code(first, PAGE, true))?;
+        }
+        Ok(())
+    };
+    let (scan, copied) = tokio::join!(h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("Other", "me", "MZXW6YTBOI"))), copies);
+    assert_eq!(copied, Err(Refusal::RateLimited), "paused meanwhile");
+    let answer = scan.unwrap();
+    assert!(answer.added, "{answer:?}");
+    let state = h.core.state();
+    assert!(state.entries.iter().any(|e| e.id == answer.entry_id));
+    assert!(state.browser.activity.iter().any(|a| a.event == ActivityEvent::CodeAdded && a.title.as_deref() == Some("Other: me")));
+    // Paused from then on.
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("Third", "me", "ONSWG4TFOQ"))).await, Err(Refusal::Paused));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_policy_says_whether_a_scanned_code_is_copied() {
+    let mut h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let policy = h.core.state().browser.policy;
+    h.core.browser_set_policy(BrowserPolicy { copy_otp: false, ..policy }, None, None).await.unwrap();
+    h.clipboard.put_text("something else");
+    let _ = h.notices();
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap();
+    assert!(!answer.copied && answer.added);
+    assert_eq!(h.clipboard.current().as_deref(), Some("something else"));
+    assert!(h.notices().is_empty());
+    // The card's copy, which the user asked for: the app writes it, cleared as a code is.
+    let copied = h.core.browser_scanned_code(session, scanned_code(answer.entry_id, PAGE, true)).unwrap();
+    assert!(copied.copied);
+    assert_eq!(h.clipboard.current().as_deref(), Some(copied.code.as_str()));
+    assert_eq!(h.notices(), [Notice::Copied { entry_id: answer.entry_id, clear_after_s: Some(30) }]);
+    let done = &h.core.state().browser.activity[0];
+    assert_eq!((done.event, done.title.as_deref(), done.site.as_str()), (ActivityEvent::Copied, Some("GitHub: octocat"), "github.com"));
+    // A clipboard that fails: the scan still adds and answers, the card's copy says so.
+    h.core.browser_set_policy(BrowserPolicy { copy_otp: true, ..h.core.state().browser.policy }, None, None).await.unwrap();
+    h.clipboard.fail.store(true, Ordering::SeqCst);
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("Other", "me", "MZXW6YTBOI"))).await.unwrap();
+    assert!(answer.added && !answer.copied);
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(answer.entry_id, PAGE, true)), Err(Refusal::Unavailable));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scanned_code_is_given_again_to_its_session_on_its_site_for_five_minutes() {
+    let h = Harness::unlocked().await;
+    let (pairing, session) = paired(&h).await;
+    let scan = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap();
+    let id = scan.entry_id;
+    let again = h.core.browser_scanned_code(session, scanned_code(id, "https://gist.github.com/2fa", false)).unwrap();
+    assert_eq!(again, ScannedAnswer { copied: false, ..scan.clone() }, "the same site: a page of another host of it too");
+    // Not another session's, another site's, or an account it did not scan.
+    let other = h.core.browser_session_open(pairing, chrome()).unwrap();
+    assert_eq!(h.core.browser_scanned_code(other, scanned_code(id, PAGE, false)), Err(Refusal::NoMatch));
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, "https://example.org/2fa", false)), Err(Refusal::NoMatch));
+    let elsewhere = FrameFacts { frame_url: PAGE.into(), top_url: "https://example.org/".into(), frame_chain: Vec::new() };
+    let in_frame = ScannedCodeRequest { entry_id: id, facts: elsewhere, copy: false };
+    assert_eq!(h.core.browser_scanned_code(session, in_frame), Err(Refusal::NoMatch), "the page's site is the scan's");
+    let kept = h.core.add_uri(&otpauth("Kept", "me", "MZXW6YTBOI")).unwrap();
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(kept, PAGE, false)), Err(Refusal::NoMatch));
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, "about:blank", false)), Err(Refusal::Invalid));
+    // Into a frame of another site on the page: the code, but not for that frame.
+    let framed = FrameFacts { frame_url: "https://sso.example.com/otp".into(), top_url: PAGE.into(), frame_chain: Vec::new() };
+    let cross = h.core.browser_scanned_code(session, ScannedCodeRequest { entry_id: id, facts: framed, copy: false }).unwrap();
+    assert!(!cross.fill && cross.code == scan.code);
+    // The policy's fill_otp and the never-fill list decide the fill too.
+    let policy = h.core.state().browser.policy;
+    h.core.browser_set_policy(BrowserPolicy { fill_otp: false, ..policy.clone() }, None, None).await.unwrap();
+    assert!(!h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)).unwrap().fill);
+    h.core.browser_set_policy(policy, Some(pw(MASTER)), None).await.unwrap();
+    assert!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)).unwrap().fill);
+    h.core.site_rule_add(SiteRuleKind::NeverFill, &["github.com".into()]).unwrap();
+    assert!(!h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)).unwrap().fill);
+    // Five minutes after the scan, not a moment more (the user is at work meanwhile); a new scan
+    // starts them over.
+    advance(Duration::from_secs(4 * 60)).await;
+    h.core.activity();
+    advance(SCAN_FOLLOW_UP - Duration::from_secs(4 * 60)).await;
+    h.core.activity();
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)), Err(Refusal::NoMatch));
+    let rescan = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap();
+    assert!(!rescan.added && rescan.until_ms == scan.until_ms + 300_000);
+    assert!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)).is_ok());
+    // Deleted in Lockra meanwhile.
+    h.core.delete_entry(id).unwrap();
+    assert_eq!(h.core.browser_scanned_code(session, scanned_code(id, PAGE, false)), Err(Refusal::NotFound));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scanned_account_is_offered_for_the_one_login_of_the_page_without_a_code() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let qr = otpauth("GitHub", "octocat", SECRET);
+    let link_of = |answer: ScannedAnswer| answer.link.map(|l| l.item_id);
+    assert_eq!(link_of(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap()), None, "no login there");
+    let github = h.core.item_add(login("GitHub", "octocat", "https://github.com/", Matching::Domain)).unwrap();
+    let answer = h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap();
+    assert_eq!(answer.link, Some(LinkOffer { item_id: github, title: "GitHub".into(), username: "octocat".into() }));
+    // A login with a code already is not offered; two without one, neither.
+    let linked = h.core.add_uri(&otpauth("GitHub", "work", "MZXW6YTBOI")).unwrap();
+    h.core.item_add(ItemDraft { totp_entry: Some(linked), ..login("GitHub work", "work", "https://github.com/", Matching::Domain) }).unwrap();
+    assert_eq!(link_of(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap()), Some(github));
+    let second = h.core.item_add(login("GitHub test", "test", "https://github.com/", Matching::Domain)).unwrap();
+    assert_eq!(link_of(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap()), None, "which one is the user's to say");
+    // One kept from the extension does not count; one for `https` does not on an `http` page.
+    h.core.item_update(second, ItemPatch { protection: Some(Protection::NoExtension), ..ItemPatch::default() }).unwrap();
+    assert_eq!(link_of(h.core.browser_scan_qr(session, scan_at(PAGE, &qr)).await.unwrap()), Some(github));
+    let plain = "http://github.com/settings/security";
+    assert_eq!(link_of(h.core.browser_scan_qr(session, scan_at(plain, &qr)).await.unwrap()), None);
+    // In a frame of another site, nothing to link (the link would be refused there).
+    let framed = FrameFacts { frame_url: "https://github.com/2fa".into(), top_url: PAGE.into(), frame_chain: vec!["https://ads.example/".into()] };
+    let code = h.core.browser_scanned_code(session, ScannedCodeRequest { entry_id: answer.entry_id, facts: framed, copy: false }).unwrap();
+    assert_eq!(code.link, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scanned_account_is_linked_to_the_page_s_login_and_fills_from_then_on() {
+    let mut h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let github = h.core.item_add(login("GitHub", "octocat", "https://github.com/", Matching::Domain)).unwrap();
+    let other = h.core.item_add(login("Example", "me", "https://example.org/", Matching::Domain)).unwrap();
+    let scan = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap();
+    let link = |entry_id, item_id, facts| LinkScannedRequest { entry_id, item_id, facts };
+    // Refused: in a frame of another site, a login not offered here, an account it did not scan.
+    let framed = FrameFacts { frame_url: PAGE.into(), top_url: "https://evil.example/".into(), frame_chain: Vec::new() };
+    assert_eq!(h.core.browser_link_scanned(session, link(scan.entry_id, github, framed)), Err(Refusal::CrossOrigin));
+    assert_eq!(h.core.browser_link_scanned(session, link(scan.entry_id, other, facts(PAGE))), Err(Refusal::NoMatch));
+    assert_eq!(h.core.browser_link_scanned(session, link(scan.entry_id, github, facts("https://example.org/"))), Err(Refusal::NoMatch));
+    let kept = h.core.add_uri(&otpauth("Kept", "me", "MZXW6YTBOI")).unwrap();
+    assert_eq!(h.core.browser_link_scanned(session, link(kept, github, facts(PAGE))), Err(Refusal::NoMatch));
+    assert_eq!(h.core.browser_link_scanned(session, link(scan.entry_id, github, facts("not a url"))), Err(Refusal::Invalid));
+    assert_eq!(h.core.items_list().unwrap().iter().find(|i| i.id == github).unwrap().totp_entry, None, "nothing changed");
+    // Linked: the activity says so, and the next sign-in on the site fills the code.
+    let _ = h.notices();
+    h.core.browser_link_scanned(session, link(scan.entry_id, github, facts(PAGE))).unwrap();
+    assert_eq!(h.core.items_list().unwrap().iter().find(|i| i.id == github).unwrap().totp_entry, Some(scan.entry_id));
+    let done = &h.core.state().browser.activity[0];
+    assert_eq!((done.event, done.item_id, done.title.as_deref(), done.site.as_str()), (ActivityEvent::CodeLinked, Some(github), Some("GitHub"), "github.com"));
+    let fill = h.core.browser_fill(session, fill_at("https://github.com/login")).await.unwrap();
+    assert_eq!(fill.otp.as_deref(), Some(code_at(SECRET, scan.valid_from_ms.unwrap()).as_str()));
+    // Linked once: no other account replaces its code from the page, and it is offered no more.
+    let second = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "other", "MFRGGZDF"))).await.unwrap();
+    assert_eq!(second.link, None);
+    assert_eq!(h.core.browser_link_scanned(session, link(second.entry_id, github, facts(PAGE))), Err(Refusal::Invalid));
+    // An account deleted meanwhile.
+    let third = h.core.item_add(login("GitHub test", "test", "https://github.com/", Matching::Domain)).unwrap();
+    h.core.delete_entry(second.entry_id).unwrap();
+    assert_eq!(h.core.browser_link_scanned(session, link(second.entry_id, third, facts(PAGE))), Err(Refusal::NotFound));
+}
+
+#[tokio::test(start_paused = true)]
+async fn linking_a_scanned_account_counts_as_a_query() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    let github = h.core.item_add(login("GitHub", "octocat", "https://github.com/", Matching::Domain)).unwrap();
+    let scan = h.core.browser_scan_qr(session, scan_at(PAGE, &otpauth("GitHub", "octocat", SECRET))).await.unwrap();
+    for _ in 0..QUERIES_PER_MINUTE {
+        h.core.browser_query(session, QueryRequest { facts: facts(PAGE), ..QueryRequest::default() }).unwrap();
+    }
+    let link = LinkScannedRequest { entry_id: scan.entry_id, item_id: github, facts: facts(PAGE) };
+    assert_eq!(h.core.browser_link_scanned(session, link.clone()), Err(Refusal::RateLimited));
+    assert_eq!(h.core.browser_link_scanned(session, link), Err(Refusal::Paused));
+    assert_eq!(h.core.items_list().unwrap()[0].totp_entry, None);
 }

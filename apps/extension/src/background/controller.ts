@@ -11,7 +11,13 @@ import {
   type Tab,
   TARGET,
 } from "../browser/api";
-import type { FillAnswer, ItemSummary, Policy, QueryAnswer } from "../protocol/schemas";
+import type {
+  FillAnswer,
+  ItemSummary,
+  Policy,
+  QueryAnswer,
+  ScannedAnswer,
+} from "../protocol/schemas";
 import {
   type BackgroundMessage,
   type ContentMessage,
@@ -29,17 +35,20 @@ import {
   type PopupEvent,
   type PopupRequest,
   type PopupState,
+  SCAN_COMMAND,
   type Screen,
+  type ScannedView,
   type SiteView,
   type StartAnswer,
 } from "../shared/messages";
 import { syncContentScript } from "./access";
+import { type Codec, canvasCodec, fitCapture } from "./capture";
 import type { Clock } from "./clock";
 import type { Connection, ConnectionView } from "./connection";
 import { type FramesOf, type TrustedFrame, factsForFrame, factsFromSender, webUrl } from "./frames";
 import { type InlineFrame, InlineFrames } from "./inline-frames";
 import { chooseFrame, probe } from "./shortcut";
-import { type Submission, TabMemory } from "./tabs";
+import { type Scan, type ScanRecord, type Submission, TabMemory } from "./tabs";
 import type { SelfUpdate } from "./update";
 import { contentMessage, inlineMessage, popupMessage } from "./validate";
 import { browserListsPasswords } from "../popup/browser-features";
@@ -52,6 +61,9 @@ export interface ControllerDeps {
   extensionVersion: string;
   /** Its own update, from the folder Lockra keeps it in. */
   update: SelfUpdate;
+  /** What draws a scan's capture smaller (the browser's createImageBitmap and OffscreenCanvas
+   *  unless the tests give theirs). */
+  codec?: Codec;
 }
 
 interface PopupContext {
@@ -69,6 +81,11 @@ const MAX_FRAME_HEIGHT = 560;
 const SEARCH_FROM = 2;
 /** What a one-time code looks like: six to eight digits. */
 const ONE_TIME_CODE = /^\d{6,8}$/;
+/** The right-click menu's item that scans the page for a QR code. */
+const SCAN_MENU = "lockra-scan-qr";
+/** The least time between two of a scanned account's codes asked for its card: a page's QR code
+ *  may give a time step of a second, and the card must not wear out the extension's requests. */
+const MIN_REFRESH_MS = 5_000;
 
 function menuItem(item: ItemSummary): MenuItem {
   return { title: item.title, username: item.username || item.email, downgrade: item.downgrade };
@@ -120,6 +137,52 @@ function hostOf(url: string): string {
   }
 }
 
+/** The tab's scan as Lockra answered it, for the page `frame`; `before`: what the tab held of it
+ *  (its title stays the scan's, a code still on the clipboard stays copied, a login linked stays
+ *  linked). */
+function scanOf(frame: TrustedFrame, answer: ScannedAnswer, before?: Scan): Scan {
+  const sameCode = before !== undefined && before.code === answer.code;
+  return {
+    frame,
+    entryId: answer.entry_id,
+    issuer: answer.issuer,
+    account: answer.account,
+    added: before?.added ?? answer.added,
+    code: answer.code,
+    validFrom: answer.valid_from_ms,
+    validUntil: answer.valid_until_ms,
+    until: answer.until_ms,
+    copied: answer.copied || (sameCode && before.copied),
+    fill: answer.fill,
+    link: answer.link
+      ? { itemId: answer.link.item_id, title: answer.link.title, username: answer.link.username }
+      : null,
+    ...(before?.linked === undefined ? {} : { linked: before.linked }),
+  };
+}
+
+/** What the scan's card shows of it: no id, and no login to link once one is. */
+function scannedView(scan: Scan): ScannedView {
+  return {
+    site: hostOf(scan.frame.facts.top_url),
+    issuer: scan.issuer,
+    account: scan.account,
+    added: scan.added,
+    code: scan.code,
+    validFrom: scan.validFrom,
+    validUntil: scan.validUntil,
+    until: scan.until,
+    fill: scan.fill,
+    link:
+      scan.link && scan.linked === undefined
+        ? { title: scan.link.title, username: scan.link.username }
+        : null,
+    ...(scan.copied ? { copied: true } : {}),
+    ...(scan.missing ? { missing: true } : {}),
+    ...(scan.linked === undefined ? {} : { linked: scan.linked }),
+  };
+}
+
 export class Controller {
   private readonly api: BrowserApi;
   private readonly connection: Connection;
@@ -137,12 +200,18 @@ export class Controller {
   /** Lockra's version at the last hello: a new one may come with a new copy in the folder. */
   private lastAppVersion: string | null = null;
   private updateTimer: number | undefined;
+  /** Lockra adds the account of a page's QR code (its status says so). */
+  private scanQr = false;
+  /** Per tab, when its scan's code comes to its end (or Lockra stops giving it). */
+  private readonly scanTimers = new Map<number, number>();
+  private readonly codec: Codec;
 
   constructor(private readonly deps: ControllerDeps) {
     this.api = deps.api;
     this.connection = deps.connection;
     this.memory = new TabMemory(deps.clock);
     this.framesOf = (tabId) => this.api.webNavigation.getAllFrames({ tabId });
+    this.codec = deps.codec ?? canvasCodec;
   }
 
   install(): void {
@@ -152,16 +221,27 @@ export class Controller {
     api.commands.onCommand.addListener((command, tab) => {
       if (command === FILL_COMMAND) void this.fillByShortcut(tab);
       if (command === MENU_COMMAND) void this.menuByShortcut(tab);
+      if (command === SCAN_COMMAND) this.scanByUser(tab);
+    });
+    // At once, as the background starts: the click that woke it up comes to this listener.
+    api.contextMenus.onClicked.addListener((info, tab) => {
+      if (info.menuItemId === SCAN_MENU) this.scanByUser(tab);
     });
     api.permissions.onAdded.addListener(() => void this.syncAccess(true));
     api.permissions.onRemoved.addListener(() => void this.syncAccess(true));
     api.runtime.onStartup.addListener(() => void this.syncAccess(true));
     // Registered content scripts do not survive an update (Firefox): register them again.
     api.runtime.onInstalled.addListener(() => void this.syncAccess(true));
+    // Nor do the menu's items in Firefox; in Chromium they would be made twice.
+    api.runtime.onStartup.addListener(() => void this.createMenu());
+    api.runtime.onInstalled.addListener(() => void this.createMenu());
     api.tabs.onRemoved.addListener((tabId) => {
       this.memory.forget(tabId);
+      this.stopScanTimer(tabId);
       for (const frame of this.frames.inTab(tabId)) this.frames.close(frame.token);
     });
+    // A tab back at the front: its scan's card shows a code that ended unseen, the next one comes.
+    api.tabs.onActivated.addListener(({ tabId }) => void this.scanLooked(tabId));
     this.connection.subscribe((view) => this.onView(view));
     this.connection.onLocked(() => void this.locked());
     void this.syncAccess(false);
@@ -814,6 +894,8 @@ export class Controller {
   }
 
   private async perform(frame: InlineFrame, action: InlineAction): Promise<void> {
+    // A scan's card (as this side shows it, whatever the frame says): its buttons are its own.
+    if (frame.view.view === "scanned") return this.cardAction(frame, action);
     switch (action.type) {
       case "remove": {
         const item = frame.items[action.index];
@@ -1247,6 +1329,400 @@ export class Controller {
     }
   }
 
+  // ---- a page's QR code --------------------------------------------------------------------
+
+  /** The right-click menu's item, made again from nothing (an item left from before would have
+   *  its id taken): in web pages, on an image, the page or a frame. */
+  private async createMenu(): Promise<void> {
+    const menus = this.api.contextMenus;
+    try {
+      await menus.removeAll();
+      menus.create(
+        {
+          id: SCAN_MENU,
+          title: this.api.i18n.getMessage("menuScan"),
+          contexts: ["image", "page", "frame"],
+          documentUrlPatterns: ["http://*/*", "https://*/*"],
+        },
+        () => {
+          // Read, or the browser reports it unchecked (an item made twice at once).
+          void this.api.runtime.lastError;
+        },
+      );
+    } catch {
+      // No menus in this browser: the command and the popup's button scan too.
+    }
+  }
+
+  /** The menu's item or the command. Without a session the popup says what is missing: opened at
+   *  once, in the user's action (Firefox opens it from nowhere else). */
+  private scanByUser(given?: Tab): void {
+    if (this.connection.view.session !== "open") {
+      void this.openPopup();
+      this.connection.ensure();
+      return;
+    }
+    void this.scanInPage(given);
+  }
+
+  /** Scan the tab; its card, or why there is none, at the page's top right. A page that cannot
+   *  show it leaves it to the popup, which shows the scan of its tab. */
+  private async scanInPage(given?: Tab): Promise<void> {
+    const tab = given?.id !== undefined ? given : await this.activeTab();
+    const tabId = tab?.id;
+    if (!tab || tabId === undefined) return;
+    const record = await this.scan(tab);
+    await this.rememberScan(tabId, record);
+    if (!(await this.showScan(tabId, record))) await this.openPopup();
+  }
+
+  /** Scan the tab for a QR code: Lockra's answer, or why there is none. The page is fixed before
+   *  the capture and checked again after it, the tab still its window's active one: what Lockra
+   *  reads is what it is told it is of. */
+  private async scan(tab: Tab): Promise<ScanRecord> {
+    const tabId = tab.id;
+    const windowId = tab.windowId;
+    if (tabId === undefined || windowId === undefined || !webUrl(tab.url))
+      return { failed: "capture_failed" };
+    if (!this.scanQr) await this.readStatus();
+    if (!this.scanQr) return { failed: "update_app" };
+    // The tab's cards out of the picture.
+    await Promise.all(this.frames.inTab(tabId).map((frame) => this.close(frame)));
+    const page = await this.topFrame(tabId);
+    if (!page || !(await this.activeIn(tabId, windowId))) return { failed: "navigated" };
+    let capture: string;
+    try {
+      capture = await this.api.tabs.captureVisibleTab(windowId, { format: "png" });
+    } catch {
+      return { failed: "capture_failed" };
+    }
+    const fitted = await fitCapture(capture, this.codec);
+    if ("error" in fitted) return { failed: fitted.error };
+    if (!(await this.samePage(page)) || !(await this.activeIn(tabId, windowId)))
+      return { failed: "navigated" };
+    const outcome = await this.connection.request({
+      op: "scan_qr",
+      ...page.facts,
+      image: fitted.image,
+    });
+    return outcome.ok ? scanOf(page, outcome.value) : { failed: outcome.error };
+  }
+
+  /** The tab is its window's active one: the one `captureVisibleTab` captures. */
+  private async activeIn(tabId: number, windowId: number): Promise<boolean> {
+    const tabs = await this.api.tabs.query({ active: true, windowId }).catch((): Tab[] => []);
+    return tabs[0]?.id === tabId;
+  }
+
+  /** `frame` as it is now, still the same document (the same URL, without a documentId). */
+  private async samePage(frame: TrustedFrame): Promise<TrustedFrame | null> {
+    const tab = await this.api.tabs.get(frame.tabId).catch(() => null);
+    const facts = await factsForFrame(
+      {
+        tabId: frame.tabId,
+        frameId: frame.frameId,
+        tabUrl: tab?.url,
+        ...(frame.documentId === undefined
+          ? { url: frame.facts.frame_url }
+          : { documentId: frame.documentId }),
+      },
+      this.framesOf,
+    );
+    return "error" in facts ? null : facts;
+  }
+
+  /** The scan's card in the page, or the notice of why there is none; whether it showed. */
+  private async showScan(tabId: number, record: ScanRecord): Promise<boolean> {
+    const top = "failed" in record ? await this.topFrame(tabId) : record.frame;
+    if (!top) return false;
+    // With activeTab alone, the content script is not in the page yet.
+    await this.inject(top);
+    const view: InlineView =
+      "failed" in record
+        ? { view: "notice", site: hostOf(top.facts.top_url), refusal: record.failed, scan: true }
+        : { view: "scanned", ...scannedView(record) };
+    const opened = this.frames.open({
+      kind: "prompt",
+      frame: top,
+      frameUrl: top.facts.frame_url,
+      view,
+      items: [],
+      policy: this.policy,
+      item: null,
+      generated: null,
+      trigger: "inline_menu",
+    });
+    try {
+      await this.send(top, { kind: "prompt.open", token: opened.token });
+      return true;
+    } catch {
+      this.frames.close(opened.token);
+      return false;
+    }
+  }
+
+  /** The tab's scan, when it holds an account. */
+  private scanIn(tabId: number | undefined): Scan | null {
+    if (tabId === undefined) return null;
+    const record = this.memory.scanned(tabId);
+    return record && !("failed" in record) ? record : null;
+  }
+
+  /** The scan's card open in the tab. */
+  private scanCard(tabId: number): InlineFrame | undefined {
+    return this.frames.inTab(tabId).find((frame) => frame.view.view === "scanned");
+  }
+
+  private popupsOf(tabId: number): [Port, PopupContext][] {
+    return [...this.popups].filter(([, context]) => context.tab?.id === tabId);
+  }
+
+  /** The tab's scan, kept; its card and its popups show it (done once they were told), its next
+   *  code is timed. */
+  private rememberScan(tabId: number, record: ScanRecord): Promise<void> {
+    this.memory.rememberScan(tabId, record);
+    this.stopScanTimer(tabId);
+    if (!("failed" in record)) {
+      // At the end of the code's window (never sooner than MIN_REFRESH_MS from now), or when
+      // Lockra stops giving the account's codes.
+      const now = this.deps.clock.now();
+      const next =
+        record.validUntil === null
+          ? record.until
+          : Math.max(record.validUntil, now + MIN_REFRESH_MS);
+      this.timeScan(tabId, Math.min(next, record.until));
+      const card = this.scanCard(tabId);
+      if (card) this.show(card, { view: "scanned", ...scannedView(record) });
+    }
+    return this.postScan(tabId);
+  }
+
+  /** The tab's scan gone: Lockra gives its codes no more. Its card stays to say why, or goes. */
+  private forgetScan(tabId: number, card: "close" | "keep"): void {
+    this.memory.dropScan(tabId);
+    this.stopScanTimer(tabId);
+    const open = this.scanCard(tabId);
+    if (open && card === "close") void this.close(open);
+    void this.postScan(tabId);
+  }
+
+  private stopScanTimer(tabId: number): void {
+    this.deps.clock.clearTimeout(this.scanTimers.get(tabId));
+    this.scanTimers.delete(tabId);
+  }
+
+  /** The tab's scan looked at again at `at`: its next code, or its end. */
+  private timeScan(tabId: number, at: number): void {
+    this.stopScanTimer(tabId);
+    this.scanTimers.set(
+      tabId,
+      this.deps.clock.setTimeout(
+        () => void this.scanDue(tabId),
+        Math.max(0, at - this.deps.clock.now()),
+      ),
+    );
+  }
+
+  /** Someone sees the tab's scan: a popup opened on the tab, or its card in the page of the tab at
+   *  the front of its window. */
+  private async scanShown(tabId: number): Promise<boolean> {
+    if (this.popupsOf(tabId).length > 0) return true;
+    const card = this.scanCard(tabId);
+    if (!card || card.port === null) return false;
+    const tab = await this.api.tabs.get(tabId).catch(() => null);
+    return tab?.active === true;
+  }
+
+  private async postScan(tabId: number): Promise<void> {
+    await Promise.all(this.popupsOf(tabId).map(([port, context]) => this.post(port, context)));
+  }
+
+  /** The scan's code came to its end: the next one where someone sees its card or a popup (the
+   *  next look asks otherwise: the popup opening, the tab coming to the front); once Lockra gives
+   *  the account's codes no more, it goes with its card. A refusal shows in the card until then;
+   *  an account Lockra no longer has, or no longer gives here, takes the card with it. */
+  private async scanDue(tabId: number): Promise<void> {
+    // Run by its timer, or at once (a popup, the tab at the front): no other timer is left for it.
+    this.stopScanTimer(tabId);
+    const scan = this.scanIn(tabId);
+    if (!scan) return this.forgetScan(tabId, "close");
+    if (scan.validUntil === null || !(await this.scanShown(tabId)))
+      return this.timeScan(tabId, scan.until);
+    const page = await this.topFrame(tabId);
+    if (!page) return this.timeScan(tabId, scan.until);
+    const next = await this.scannedCode(scan, page, false);
+    if (typeof next !== "string") return;
+    const card = this.scanCard(tabId);
+    if (next === "no_match" || next === "not_found") {
+      if (card) await this.close(card);
+      return;
+    }
+    if (card?.view.view === "scanned") this.show(card, { ...card.view, error: next });
+    if (this.scanIn(tabId)?.entryId === scan.entryId) this.timeScan(tabId, scan.until);
+  }
+
+  /** A popup opened on the tab: a code past its window comes again, the next one timed. */
+  private async scanLooked(tabId: number | undefined): Promise<void> {
+    const scan = this.scanIn(tabId);
+    if (!scan || tabId === undefined) return;
+    if (scan.validUntil !== null && scan.validUntil <= this.deps.clock.now())
+      return this.scanDue(tabId);
+    if (!this.scanTimers.has(tabId)) void this.rememberScan(tabId, scan);
+  }
+
+  /** The scanned account's code again for `facts`' frame (`copy`: on the clipboard too): the
+   *  tab's scan as Lockra answers now, or its refusal (a scan it no longer gives codes for goes). */
+  private async scannedCode(
+    scan: Scan,
+    facts: TrustedFrame,
+    copy: boolean,
+  ): Promise<Scan | string> {
+    const tabId = scan.frame.tabId;
+    const outcome = await this.connection.request({
+      op: "scanned_code",
+      entry_id: scan.entryId,
+      ...facts.facts,
+      copy,
+    });
+    const current = this.scanIn(tabId);
+    if (!outcome.ok) {
+      if (
+        (outcome.error === "no_match" || outcome.error === "not_found") &&
+        current?.entryId === scan.entryId
+      )
+        this.forgetScan(tabId, "keep");
+      return outcome.error;
+    }
+    // Another scan meanwhile: this answer is not the tab's any more.
+    if (current?.entryId !== scan.entryId) return scanOf(scan.frame, outcome.value, scan);
+    const next = scanOf(current.frame, outcome.value, current);
+    void this.rememberScan(tabId, next);
+    return next;
+  }
+
+  /** The code on the clipboard, through Lockra (which clears it in time). */
+  private async copyScanned(scan: Scan, facts: TrustedFrame): Promise<string> {
+    const next = await this.scannedCode(scan, facts, true);
+    return typeof next === "string" ? next : "done";
+  }
+
+  /** The code into `facts`' frame, which the user asked for: its code field, or the field that
+   *  has the focus. `filled`, `done` (the card says the page has no field for it), or why not. */
+  private async fillScanned(scan: Scan, facts: TrustedFrame): Promise<string> {
+    // With activeTab alone, the content script is not in the frame yet.
+    await this.inject(facts);
+    const next = await this.scannedCode(scan, facts, false);
+    if (typeof next === "string") return next;
+    if (next.fill) {
+      const answer = await this.send(facts, {
+        kind: "fill.otp",
+        code: next.code,
+        submit: false,
+        focused: true,
+      }).catch(() => undefined);
+      if (filledParts(answer).code) return "filled";
+    }
+    const current = this.scanIn(scan.frame.tabId);
+    if (current?.entryId === scan.entryId)
+      void this.rememberScan(scan.frame.tabId, { ...current, missing: true });
+    return "done";
+  }
+
+  /** The account linked to the site's login without a code, which Lockra offered. */
+  private async linkScanned(scan: Scan, facts: TrustedFrame): Promise<string> {
+    const link = scan.link;
+    if (!link || scan.linked !== undefined) return "not_found";
+    const outcome = await this.connection.request({
+      op: "link_scanned",
+      entry_id: scan.entryId,
+      item_id: link.itemId,
+      ...facts.facts,
+    });
+    if (!outcome.ok) return outcome.error;
+    const current = this.scanIn(scan.frame.tabId);
+    if (current?.entryId === scan.entryId)
+      void this.rememberScan(scan.frame.tabId, { ...current, linked: link.title });
+    return "done";
+  }
+
+  /** A button of the scan's card in the page: its page as it is, still the document it showed
+   *  in. A refusal shows in the card; a code that went in closes it. */
+  private async cardAction(frame: InlineFrame, action: InlineAction): Promise<void> {
+    if (action.type !== "copy" && action.type !== "fill" && action.type !== "link_code") return;
+    const scan = this.scanIn(frame.frame.tabId);
+    const facts = scan ? await this.refreshed(frame) : null;
+    if (!scan || !facts) {
+      await this.close(frame);
+      return;
+    }
+    const outcome =
+      action.type === "copy"
+        ? await this.copyScanned(scan, facts)
+        : action.type === "fill"
+          ? await this.fillScanned(scan, facts)
+          : await this.linkScanned(scan, facts);
+    if (outcome === "filled") {
+      await this.close(frame);
+      return;
+    }
+    if (outcome !== "done" && frame.view.view === "scanned")
+      this.show(frame, { ...frame.view, error: outcome });
+  }
+
+  /** The popup's scan button: the tab it opened on, the card in the popup (none in the page). */
+  private async popupScan(port: Port, context: PopupContext): Promise<void> {
+    context.tab ??= await this.activeTab();
+    const tab = context.tab;
+    const tabId = tab?.id;
+    if (!tab || tabId === undefined) {
+      this.postEvent(port, scanResult("capture_failed"));
+      return;
+    }
+    const record = await this.scan(tab);
+    await this.rememberScan(tabId, record);
+    this.postEvent(port, scanResult("failed" in record ? record.failed : "done"));
+  }
+
+  /** A button of the scan's card in the popup. A fill goes to the frame the popup picked as it
+   *  opened (the page itself where it picked none), as it is now; the code and the link name the
+   *  tab's page. */
+  private async popupScanned(
+    port: Port,
+    context: PopupContext,
+    action: "copy" | "fill" | "link",
+  ): Promise<void> {
+    const scan = this.scanIn(context.tab?.id);
+    if (!scan) return this.postEvent(port, scanResult("not_found"));
+    const picked = action === "fill" ? await this.popupFrame(context) : null;
+    if (picked === "navigated") return this.postEvent(port, scanResult("navigated"));
+    const facts = picked ?? (await this.topFrame(scan.frame.tabId));
+    if (!facts) return this.postEvent(port, scanResult("navigated"));
+    const outcome =
+      action === "copy"
+        ? await this.copyScanned(scan, facts)
+        : action === "fill"
+          ? await this.fillScanned(scan, facts)
+          : await this.linkScanned(scan, facts);
+    // A code that went in closes the popup, as a login's fill does.
+    if (outcome === "filled")
+      return this.postEvent(port, {
+        kind: "result",
+        action: "fill",
+        itemId: scan.entryId,
+        outcome: "done",
+        part: "totp",
+      });
+    this.postEvent(port, scanResult(outcome));
+  }
+
+  /** What the popup shows of its tab's scan. */
+  private scannedState(tabId: number | undefined): ScannedView | { failed: string } | null {
+    if (tabId === undefined) return null;
+    const record = this.memory.scanned(tabId);
+    if (!record) return null;
+    return "failed" in record ? { failed: record.failed } : scannedView(record);
+  }
+
   // ---- the popup and the options page --------------------------------------------------------
 
   private pageConnected(port: Port, page: "popup" | "options"): void {
@@ -1286,7 +1762,10 @@ export class Controller {
         )[SNAPSHOT];
         if (isSnapshot(snapshot) && snapshot.url === context.tab?.url) context.site = snapshot.site;
         await this.post(port, context);
-        if (connection.view.session === "open") await this.refreshSite(port, context);
+        if (connection.view.session === "open") {
+          await this.refreshSite(port, context);
+          await this.scanLooked(context.tab?.id);
+        }
         return;
       }
       case "pair":
@@ -1353,6 +1832,14 @@ export class Controller {
             .create({ url: `chrome://extensions/?id=${this.api.runtime.id}` })
             .catch(() => undefined);
         return;
+      case "scan":
+        return this.popupScan(port, context);
+      case "scanned.copy":
+        return this.popupScanned(port, context, "copy");
+      case "scanned.fill":
+        return this.popupScanned(port, context, "fill");
+      case "scanned.link":
+        return this.popupScanned(port, context, "link");
     }
   }
 
@@ -1553,6 +2040,8 @@ export class Controller {
       pairedAt: record?.paired_at ?? null,
       update: this.deps.update.note(view.app?.version ?? null),
       build: LOCKRA_BUILD,
+      scanQr: this.scanQr,
+      scanned: this.scannedState(context?.tab?.id),
     };
   }
 
@@ -1593,19 +2082,26 @@ export class Controller {
   }
 
   private async sessionOpened(): Promise<void> {
-    const status = await this.connection.request({ op: "status" });
-    if (status.ok) {
-      this.policy = status.value.policy;
-      this.paused = status.value.paused;
-    }
+    await this.readStatus();
     await Promise.all([
       ...[...this.popups].map(([port, context]) => this.refreshSite(port, context)),
       ...[...this.options].map((port) => this.post(port, null)),
     ]);
   }
 
+  /** Lockra's policy, whether it paused the extension, whether it scans. */
+  private async readStatus(): Promise<void> {
+    const status = await this.connection.request({ op: "status" });
+    if (!status.ok) return;
+    this.policy = status.value.policy;
+    this.paused = status.value.paused;
+    this.scanQr = status.value.scan_qr;
+  }
+
   private async locked(): Promise<void> {
     this.memory.clear();
+    for (const timer of this.scanTimers.values()) this.deps.clock.clearTimeout(timer);
+    this.scanTimers.clear();
     await Promise.all(this.frames.all().map((frame) => this.close(frame)));
     for (const context of this.popups.values()) {
       context.site = null;
@@ -1655,6 +2151,11 @@ export class Controller {
     const commands = await this.api.commands.getAll().catch(() => []);
     this.shortcut = commands.find((c) => c.name === FILL_COMMAND)?.shortcut ?? "";
   }
+}
+
+/** How a scan, or a request of its card, ended (no item: `itemId` empty). */
+function scanResult(outcome: string): PopupEvent {
+  return { kind: "result", action: "scan", itemId: "", outcome };
 }
 
 /** The content script's answer to `menu.open`; an older one answers nothing. */

@@ -722,23 +722,39 @@ impl Core {
         self.add_entry(entry)
     }
 
-    fn add_entry(&self, mut entry: Entry) -> CoreResult<Uuid> {
+    fn add_entry(&self, entry: Entry) -> CoreResult<Uuid> {
+        self.insert_entry(entry, false, OnDuplicate::Refuse).map(|(id, _)| id)
+    }
+
+    /// Add `entry` unless the vault has its account already (`same_account`), which `on_duplicate`
+    /// refuses or answers: the look for it and the insertion under one lock, so that two adds of one
+    /// account at once add it once. `quiet`: the browser extension's, which does not restart the
+    /// idle timer. The entry's id, and whether it was added.
+    fn insert_entry(&self, mut entry: Entry, quiet: bool, on_duplicate: OnDuplicate) -> CoreResult<(Uuid, bool)> {
         let id = entry.id;
         let now = self.now_ms();
         {
             let mut st = self.lock();
             let session = unlocked_mut(&mut st)?;
-            if session.data.entries.iter().any(|e| e.same_account(&entry.to_auth())) {
-                return Err(ErrorCode::DuplicateEntry.into());
+            let auth = entry.to_auth();
+            if let Some(existing) = session.data.entries.iter().find(|e| e.same_account(&auth)) {
+                return match on_duplicate {
+                    OnDuplicate::Refuse => Err(ErrorCode::DuplicateEntry.into()),
+                    OnDuplicate::Reuse => Ok((existing.id, false)),
+                };
             }
             entry.stamp = session.data.tick(now);
             session.data.entries.push(entry);
+            let idle = st.last_activity;
             self.save(&mut st, true, |s| {
                 s.data.entries.pop();
             })?;
+            if quiet {
+                st.last_activity = idle;
+            }
         }
         self.changed();
-        Ok(id)
+        Ok((id, true))
     }
 
     /// Rename, regroup, pin or unpin an entry.
@@ -1119,23 +1135,7 @@ impl Core {
     /// Add the one account `texts` (QR codes' or links') hold: none it can take is `ImportEmpty`,
     /// several are `SeveralAccounts`; nothing is added then.
     fn add_one(&self, texts: &[Zeroizing<String>]) -> CoreResult<Uuid> {
-        let mut found = Vec::new();
-        for text in texts {
-            for line in text::read(text) {
-                let (origin, items) = match line {
-                    text::Line::Uri(item) => (Origin::Uri, vec![item]),
-                    text::Line::Google { items, .. } => (Origin::Google, items),
-                };
-                found.extend(items.into_iter().filter_map(|item| match item {
-                    Item::Account(auth) => Some((origin, auth)),
-                    Item::Rejected { .. } => None,
-                }));
-            }
-        }
-        if found.len() > 1 {
-            return Err(ErrorCode::SeveralAccounts.into());
-        }
-        let (origin, auth) = found.pop().ok_or(ErrorCode::ImportEmpty)?;
+        let (origin, auth) = one_account(texts)?;
         self.add_entry(Entry::from_auth(auth, origin, self.now_ms()))
     }
 
@@ -3202,6 +3202,38 @@ fn read_import_bytes(read: Vec<(String, Zeroizing<Vec<u8>>)>, notices: Vec<Notic
         }
     }
     found
+}
+
+/// What adding an account the vault has already does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnDuplicate {
+    /// Refuse it (`DuplicateEntry`): the user added it by hand, or from a link or an image.
+    Refuse,
+    /// Answer the account the vault has: a scan of a page's QR code.
+    Reuse,
+}
+
+/// The one account `texts` (QR codes' or links') hold, read as the import reads them (Google
+/// Authenticator export codes included): none it can take is `ImportEmpty`, several are
+/// `SeveralAccounts`.
+fn one_account(texts: &[Zeroizing<String>]) -> CoreResult<(Origin, lockra_otp::OtpAuth)> {
+    let mut found = Vec::new();
+    for text in texts {
+        for line in text::read(text) {
+            let (origin, items) = match line {
+                text::Line::Uri(item) => (Origin::Uri, vec![item]),
+                text::Line::Google { items, .. } => (Origin::Google, items),
+            };
+            found.extend(items.into_iter().filter_map(|item| match item {
+                Item::Account(auth) => Some((origin, auth)),
+                Item::Rejected { .. } => None,
+            }));
+        }
+    }
+    if found.len() > 1 {
+        return Err(ErrorCode::SeveralAccounts.into());
+    }
+    found.pop().ok_or_else(|| ErrorCode::ImportEmpty.into())
 }
 
 fn code_view(entry: &Entry, now_ms: u64) -> CodeView {

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Two-step sign-in · otp.test</title>
+  </head>
+  <body>
+    <h1>Turn on two-step sign-in</h1>
+    <p>Scan this QR code with your authenticator app, then enter the code it shows.</p>
+    <img id="qr" src="qr.svg" width="320" height="320" alt="QR code of a made-up account" />
+    <form id="confirm" action="/welcome.html" method="get">
+      <label
+        >Code
+        <input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6"
+      /></label>
+      <button id="verify" type="submit">Verify</button>
+    </form>
+  </body>
+</html>

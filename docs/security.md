@@ -252,6 +252,20 @@ Password management's browser extension (since 0.10.0) is a thin client: it keep
   session's limits (ten a minute, twenty sites in ten minutes), past which the extension is paused
   until the user resumes it, so even an extension that misbehaves cannot empty the vault in a
   burst. A deletion cannot be undone, and it syncs to the other devices like one made in Lockra.
+- **A page's QR code** (from 0.17). The extension captures the tab's visible part
+  (`tabs.captureVisibleTab`) only at the user's own action, the menu item 「用 Lockra 添加二维码里的
+  账号」, the command or the popup's button, under the `activeTab` grant those give; it keeps no
+  copy and sends the capture only over the session's encrypted channel to the app on this
+  computer. The app decodes it in memory (at most 360 KiB and 4096 pixels a side; never written to
+  disk, never logged), keeps only the account it adds, and answers its code. After that the
+  extension gets only the codes of accounts this session scanned in the last five minutes, and
+  only for a page of the scan's site: never the code of another account, never a secret. A scan
+  and each copy count with the fills against the session's limits (ten a minute, twenty sites in
+  ten minutes); the card's next codes, and linking the account, count as queries (a page's QR code
+  may give a time step of a second, and its card must not pause the extension). Linking only
+  links it to a login offered for the frame that has no code yet, in the page or a frame of its own
+  site. Every copy of a code, the scan's own included, is in the activity. None of it restarts the
+  idle timer.
 - **Filling as a page loads** is off unless the user turns it on (a warning, then the master
   password or the biometric check), and then only in the page itself (no frame), on `https` or
   where the login was saved for `http`, with exactly one match, for a `fill` login whose own
@@ -276,7 +290,12 @@ Password management's browser extension (since 0.10.0) is a thin client: it keep
   mail or by text message), and, after a fill that put the user name in alone, that login's password once on a page
   of the same site within two minutes (`fill` with `"trigger": "next_step"`, named, never for a
   login of the `confirm` level, never in a frame of another site or over a downgrade to `http`,
-  and never after a fill as the page loads). Its one optional API permission, `privacy`, is asked
+  and never after a fill as the page loads). A scan's card (the account's name and its current
+  code) is kept in the background's memory for its tab until the answer's five minutes end, and
+  goes as the tab closes or Lockra locks. Its permissions are `nativeMessaging`, `activeTab`,
+  `scripting`, `storage`, `webNavigation` and, from 0.17, `contextMenus` for the menu item (which
+  Chrome installs without a warning); `activeTab` alone lets it capture a tab, and it calls
+  `captureVisibleTab` only from the user's action. Its one optional API permission, `privacy`, is asked
   for only when the user turns on "Let Lockra take over the browser's passwords" on its options
   page; it switches the browser's password saving (and, if chosen, its address and card autofill)
   off, and turning the switch off clears those settings and removes the permission. While it is
@@ -537,7 +556,10 @@ holds, the space's snapshots as the devices sealed them, and is trusted with no 
   the browser's profile and act as the paired extension, within the rate limits and the protection
   levels; a script on a site a login matches (by its registrable domain, unless the user chose a
   closer rule) can read what is filled there, and with filling as pages load it needs no click; the
-  extension's strings cannot be wiped from memory.
+  extension's strings cannot be wiped from memory. A page can show any QR code it likes: a scan adds
+  the account the page shows (the card names its issuer and account), and whether that account is
+  the user's to keep is theirs to judge. The capture holds whatever else the tab showed; the app
+  reads it in memory only, but the image library's buffers are not wiped.
 - Running in the background (off unless the user turns it on) keeps Lockra running after its
   window closes: the vault stays unlocked until it locks by itself or from the tray. Some Linux
   desktops show no tray icon (GNOME without an AppIndicator extension), and there nothing shows

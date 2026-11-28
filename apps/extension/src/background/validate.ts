@@ -87,6 +87,11 @@ const popupSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("access.changed") }),
   z.object({ kind: z.literal("unpair") }),
   z.object({ kind: z.literal("extensions") }),
+  // The scan and its card: nothing named, the background acts on the tab's own scan.
+  z.object({ kind: z.literal("scan") }),
+  z.object({ kind: z.literal("scanned.copy") }),
+  z.object({ kind: z.literal("scanned.fill") }),
+  z.object({ kind: z.literal("scanned.link") }),
 ]);
 
 export function contentMessage(raw: unknown): ContentMessage | null {

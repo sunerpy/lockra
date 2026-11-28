@@ -106,6 +106,24 @@ export interface InstalledDetails {
   reason: "install" | "update" | "browser_update" | "chrome_update" | "shared_module_update";
 }
 
+/** Where a right-click menu item shows: on an image, on the page, in a frame. */
+export type MenuContext = "image" | "page" | "frame";
+
+export interface MenuItemProperties {
+  id: string;
+  title: string;
+  contexts: MenuContext[];
+  /** Only in documents of these addresses. */
+  documentUrlPatterns?: string[];
+}
+
+/** The item clicked (`contextMenus.onClicked`); the tab comes beside it. */
+export interface MenuClickInfo {
+  menuItemId: string | number;
+  frameId?: number;
+  pageUrl?: string;
+}
+
 /** The `sendResponse` style works in both browsers: return true to answer later. */
 export type MessageListener = (
   message: unknown,
@@ -135,8 +153,11 @@ export interface BrowserApi {
       active?: boolean;
       currentWindow?: boolean;
       lastFocusedWindow?: boolean;
+      windowId?: number;
     }): Promise<Tab[]>;
     get(tabId: number): Promise<Tab>;
+    /** The window's active tab as it shows (a data URL), after a user action (activeTab). */
+    captureVisibleTab(windowId: number, options: { format: "png" | "jpeg" }): Promise<string>;
     sendMessage(
       tabId: number,
       message: unknown,
@@ -144,6 +165,8 @@ export interface BrowserApi {
     ): Promise<unknown>;
     create(properties: { url: string }): Promise<Tab>;
     onRemoved: BrowserEvent<(tabId: number) => void>;
+    /** A tab came to the front of its window. */
+    onActivated: BrowserEvent<(info: { tabId: number; windowId: number }) => void>;
   };
   scripting: {
     executeScript<T>(injection: {
@@ -173,8 +196,17 @@ export interface BrowserApi {
     getAll(): Promise<Command[]>;
     onCommand: BrowserEvent<(command: string, tab?: Tab) => void>;
   };
+  /** The right-click menu (Firefox's `menus`, which takes this name too). `create` reports an
+   *  error in `runtime.lastError`, read in its callback. */
+  contextMenus: {
+    create(properties: MenuItemProperties, callback?: () => void): number | string;
+    removeAll(): Promise<void>;
+    onClicked: BrowserEvent<(info: MenuClickInfo, tab?: Tab) => void>;
+  };
   i18n: {
     getUILanguage(): string;
+    /** A string of `_locales` in the browser's language. */
+    getMessage(name: string): string;
   };
   /** The toolbar button: `openPopup` from a user action (Chrome 127+, Firefox). */
   action?: {

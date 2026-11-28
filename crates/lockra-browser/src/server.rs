@@ -320,6 +320,18 @@ impl Conn {
             Op::Search(search) => core.browser_search(session, search).map(|items| Answer::Found { items }),
             // Lockra comes up with the code picker; the answer does not wait for the pick.
             Op::LinkCode(link) => core.browser_link_code(session, link).map(|()| Answer::Done {}),
+            Op::ScannedCode(code) => core.browser_scanned_code(session, code).map(Answer::Scanned),
+            Op::LinkScanned(link) => core.browser_link_scanned(session, link).map(|()| Answer::Done {}),
+            // Reading the capture takes a moment, on the blocking pool: it answers when done, and
+            // the session's other requests are answered meanwhile.
+            Op::ScanQr(scan) => {
+                let (core, internal, generation) = (self.core.clone(), self.internal.clone(), self.generation);
+                self.tasks.push(tokio::spawn(async move {
+                    let response = Response::of(req, core.browser_scan_qr(session, scan).await.map(Answer::Scanned));
+                    let _ = internal.send(Internal::Answer { generation, response });
+                }));
+                return Ok(Vec::new());
+            }
             // These may wait for the user in Lockra: they answer when done.
             Op::Fill(fill) => {
                 let (core, internal, generation) = (self.core.clone(), self.internal.clone(), self.generation);

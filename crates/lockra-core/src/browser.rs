@@ -49,6 +49,14 @@ pub const SEARCH_MAX: usize = 50;
 pub const MAX_URL_CHARS: usize = 8192;
 /// The most ancestors a frame may have.
 pub const MAX_FRAME_CHAIN: usize = 32;
+/// How long after a scan of a page's QR code the session may ask for that account's code again,
+/// and link it, on the same site: the card the extension shows for it.
+pub const SCAN_FOLLOW_UP: Duration = Duration::from_secs(5 * 60);
+/// The most bytes of a scan's image, decoded from its base64: 360 KiB, which the extension fits
+/// its capture of the tab into.
+pub const MAX_SCAN_BYTES: usize = 360 * 1024;
+/// The longest side of a scan's image, in pixels: one whose header says more is not decoded.
+pub const MAX_SCAN_SIDE: u32 = 4096;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const TEN_MINUTES: Duration = Duration::from_secs(600);
@@ -365,7 +373,7 @@ pub enum ActivityEvent {
     Filled,
     /// A linked code was given for a second step.
     OtpFilled,
-    /// A part of a login went to the clipboard.
+    /// A part of a login, or the code of an account it scanned, went to the clipboard.
     Copied,
     /// A new login was saved.
     Saved,
@@ -379,6 +387,10 @@ pub enum ActivityEvent {
     Refused,
     /// It asked too often and was paused.
     Paused,
+    /// The account of a QR code on a page was added (`title`: its name).
+    CodeAdded,
+    /// An account it scanned was linked to a login (`title`: the login's).
+    CodeLinked,
 }
 
 /// One line of the activity list.
@@ -457,6 +469,12 @@ pub enum Refusal {
     /// No such login, or nothing to give (no password, no linked account).
     #[error("not found")]
     NotFound,
+    /// The scanned image holds no account Lockra can add.
+    #[error("no account")]
+    NoAccount,
+    /// The scanned image holds more than one account: the import in Lockra takes them.
+    #[error("several accounts")]
+    SeveralAccounts,
 }
 
 /// What an extension says of itself. Shown to the user; no decision rests on it.
@@ -723,6 +741,92 @@ pub struct OtpAnswer {
     pub submit: bool,
 }
 
+/// A request to add the account of the QR code on the tab's page (the menu's 「用 Lockra 添加二维码里
+/// 的账号」, the command, the popup's button): the visible part of the tab as the browser captured it
+/// at the user's click. Lockra decodes it in memory and keeps nothing of it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanRequest {
+    /// The tab's page: its top frame, no ancestors.
+    #[serde(flatten)]
+    pub facts: FrameFacts,
+    /// The capture, PNG or JPEG, in base64: at most [`MAX_SCAN_BYTES`] once decoded.
+    pub image: Zeroizing<String>,
+}
+
+impl fmt::Debug for ScanRequest {
+    /// Without the capture: a screenshot of the page is not for a log.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ScanRequest").field("facts", &self.facts).field("image_chars", &self.image.len()).finish()
+    }
+}
+
+/// A request for the code of an account the session's scan answered, in the last
+/// [`SCAN_FOLLOW_UP`] and on the same site: again as its time step ends, to fill it into a frame,
+/// or on the clipboard.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScannedCodeRequest {
+    /// The account the scan answered.
+    pub entry_id: Uuid,
+    /// Where: the frame to fill it into, or the tab's page.
+    #[serde(flatten)]
+    pub facts: FrameFacts,
+    /// Put the code on the clipboard too.
+    #[serde(default)]
+    pub copy: bool,
+}
+
+/// A request to link the account a scan answered to the login offered for the frame that has no
+/// code yet (the card's 「关联」).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkScannedRequest {
+    /// The account the scan answered.
+    pub entry_id: Uuid,
+    /// The login: the one [`ScannedAnswer::link`] offered.
+    pub item_id: Uuid,
+    /// Where.
+    #[serde(flatten)]
+    pub facts: FrameFacts,
+}
+
+/// The login a scanned account may be linked to: the one login offered for the frame (at no
+/// downgrade to `http`) that has no code linked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkOffer {
+    /// The login.
+    pub item_id: Uuid,
+    /// Its title.
+    pub title: String,
+    /// Its user name (or the email address, when it has none).
+    pub username: String,
+}
+
+/// What a scan gets, and a request for the scanned account's code: every field always there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScannedAnswer {
+    /// The account.
+    pub entry_id: Uuid,
+    /// Who issued it.
+    pub issuer: String,
+    /// Its account name.
+    pub account: String,
+    /// The scan added it; false: Lockra had it already (the same secret and code parameters).
+    pub added: bool,
+    /// Its current code.
+    pub code: String,
+    /// When the code's time step began, Unix milliseconds; none for an HOTP account.
+    pub valid_from_ms: Option<u64>,
+    /// When it ends (exclusive), Unix milliseconds; none for an HOTP account.
+    pub valid_until_ms: Option<u64>,
+    /// The code went to the clipboard too.
+    pub copied: bool,
+    /// The code may be filled into the frame the request named.
+    pub fill: bool,
+    /// The login to offer linking it to.
+    pub link: Option<LinkOffer>,
+    /// Until when the session may ask for this account's code and link it, Unix milliseconds.
+    pub until_ms: u64,
+}
+
 /// A request to put a part of a login on the clipboard (the popup's search).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CopyRequest {
@@ -864,6 +968,10 @@ pub struct StatusAnswer {
     pub items: u32,
     /// The extension asked too often and gets nothing until the user resumes it in Lockra.
     pub paused: bool,
+    /// This Lockra adds the account of a QR code on the page (`scan_qr`); an older one says
+    /// nothing, which reads as false.
+    #[serde(default)]
+    pub scan_qr: bool,
 }
 
 /// A session of a paired extension, as the core counts it.
@@ -954,11 +1062,58 @@ pub(crate) struct SessionState {
     /// The fills the user asked for, with the site and when: their next step may get the
     /// password, once.
     pub steps: Vec<(Uuid, String, Instant)>,
+    /// The accounts its scans answered: their codes may be asked for again on the same site for
+    /// [`SCAN_FOLLOW_UP`].
+    pub scanned: Vec<Scanned>,
+}
+
+/// An account a session's scan answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Scanned {
+    /// The account.
+    pub entry: Uuid,
+    /// The site of the page it was scanned on.
+    pub site: String,
+    /// When.
+    pub at: Instant,
+    /// When, Unix milliseconds.
+    pub at_ms: u64,
+    /// The scan added it (rather than finding it in the vault).
+    pub added: bool,
+}
+
+impl Scanned {
+    /// Until when its code may be asked for, Unix milliseconds.
+    pub(crate) fn until_ms(&self) -> u64 {
+        self.at_ms.saturating_add(u64::try_from(SCAN_FOLLOW_UP.as_millis()).unwrap_or(u64::MAX))
+    }
 }
 
 impl SessionState {
     pub(crate) fn new(pairing: Uuid, client: ClientInfo) -> Self {
-        Self { pairing, client, queries: VecDeque::new(), secrets: VecDeque::new(), sites: VecDeque::new(), filled: Vec::new(), steps: Vec::new() }
+        Self {
+            pairing,
+            client,
+            queries: VecDeque::new(),
+            secrets: VecDeque::new(),
+            sites: VecDeque::new(),
+            filled: Vec::new(),
+            steps: Vec::new(),
+            scanned: Vec::new(),
+        }
+    }
+
+    /// `scan` answered an account: the scans past [`SCAN_FOLLOW_UP`] go, and one of the same account
+    /// on the same site gives way to it, so that scanning it again starts its time over.
+    pub(crate) fn scanned(&mut self, scan: Scanned) {
+        let now = scan.at;
+        self.scanned.retain(|s| !(s.entry == scan.entry && s.site == scan.site) && now.duration_since(s.at) < SCAN_FOLLOW_UP);
+        self.scanned.push(scan);
+    }
+
+    /// The scan of `entry` on `site` in the last [`SCAN_FOLLOW_UP`].
+    pub(crate) fn scanned_lately(&self, entry: Uuid, site: &str, now: Instant) -> Option<&Scanned> {
+        self.scanned.iter().find(|s| s.entry == entry && s.site == site && now.duration_since(s.at) < SCAN_FOLLOW_UP)
     }
 
     /// Count a query at `now`; false once over the limit.

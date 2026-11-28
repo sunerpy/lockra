@@ -10,8 +10,9 @@
 // pairing (its id and the app's public key) is all that is kept. Every decision on a request is the
 // app's: this side carries messages and reports what the browser says.
 import { fromBase64, toBase64, utf8, wipe } from "../noise/bytes";
-import type { Channel } from "../noise/channel";
+import { type Channel, FRAGMENT, MAX_FRAGMENTS, MAX_MESSAGE } from "../noise/channel";
 import type { KeyPair } from "../noise/crypto";
+import { NoiseError } from "../noise/errors";
 import { Initiator } from "../noise/handshake";
 import { decodeEnvelope, encodeEnvelope, encodePlain, parseJson } from "../protocol/envelope";
 import { clientHello, request, startApp, unlockRequest } from "../protocol/messages";
@@ -107,6 +108,9 @@ const SESSION_WAIT_MS = 5_000;
 const REQUEST_MS = 15_000;
 /** A fill or a copy may wait for the user in Lockra (a minute, `CONFIRM_TTL`). */
 const WAITING_REQUEST_MS = 75_000;
+/** The longest request one message of the channel carries: eight fragments (the 512 KiB a message
+ *  may have is a little more). */
+const CAPACITY = Math.min(MAX_MESSAGE, MAX_FRAGMENTS * FRAGMENT);
 
 interface Pending {
   timer: number;
@@ -284,6 +288,11 @@ export class Connection {
     if (!channel) return { ok: false, error: "ended" };
     const req = this.nextReq++;
     const bytes = utf8.encode(JSON.stringify(request(req, op)));
+    // One the channel cannot carry fails here, before it could stop the messages after it.
+    if (bytes.length > CAPACITY) {
+      wipe(bytes);
+      return { ok: false, error: "too_long" };
+    }
     const timeout = op.op === "fill" || op.op === "copy" ? WAITING_REQUEST_MS : REQUEST_MS;
     const schema: (typeof ANSWER_SCHEMAS)[O] = ANSWER_SCHEMAS[op.op];
     return new Promise<Outcome<AnswerOf<O>>>((resolve) => {
@@ -304,13 +313,24 @@ export class Connection {
         },
         fail: (error) => resolve({ ok: false, error }),
       });
-      // Fragments go out in their nonces' order, one message after the other.
-      this.outbox = this.outbox.then(async () => {
-        if (this.sessionChannel !== channel || !this.port) return;
-        const sealed = await channel.seal(bytes);
-        wipe(bytes);
-        for (const fragment of sealed) this.postNow(encodeEnvelope("msg", fragment));
-      });
+      // Fragments go out in their nonces' order, one message after the other; a message that
+      // cannot be sealed fails its request and holds up none after it.
+      this.outbox = this.outbox
+        .then(async () => {
+          if (this.sessionChannel !== channel || !this.port) return;
+          const sealed = await channel.seal(bytes);
+          for (const fragment of sealed) this.postNow(encodeEnvelope("msg", fragment));
+        })
+        .catch((error: unknown) => {
+          const failed = this.pending.get(req);
+          if (!failed) return;
+          this.pending.delete(req);
+          this.deps.clock.clearTimeout(failed.timer);
+          failed.fail(
+            error instanceof NoiseError && error.failure === "too_long" ? "too_long" : "ended",
+          );
+        })
+        .finally(() => wipe(bytes));
     });
   }
 
@@ -370,12 +390,15 @@ export class Connection {
     this.disconnected();
   }
 
-  /** Queue `make()`'s envelope after everything queued before it. */
+  /** Queue `make()`'s envelope after everything queued before it; one that cannot be made is not
+   *  sent, and holds up nothing after it. */
   private post(make: () => Envelope | Promise<Envelope>): void {
-    this.outbox = this.outbox.then(async () => {
-      const envelope = await make();
-      this.postNow(envelope);
-    });
+    this.outbox = this.outbox
+      .then(async () => {
+        const envelope = await make();
+        this.postNow(envelope);
+      })
+      .catch(() => undefined);
   }
 
   private postNow(envelope: Envelope): void {

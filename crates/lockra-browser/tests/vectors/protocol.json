@@ -1,23 +1,64 @@
 {
-  "app_plain": {
-    "error": {
-      "error": "not_paired",
-      "op": "error"
-    },
+  "envelopes": {
     "hello": {
-      "app_version": "0.10.0",
+      "v": 1,
+      "t": "hello",
+      "d": "eyJvcCI6InVubG9ja19yZXF1ZXN0In0="
+    },
+    "handshake": {
+      "v": 1,
+      "t": "hs",
+      "d": "aGFuZHNoYWtl"
+    },
+    "session_handshake": {
+      "v": 1,
+      "t": "hs",
+      "d": "aGFuZHNoYWtl",
+      "p": "5c0fe1a2-0b3c-4d5e-8f60-000000000009"
+    },
+    "message": {
+      "v": 1,
+      "t": "msg",
+      "d": "c2VhbGVk"
+    }
+  },
+  "client_plain": {
+    "hello": {
       "op": "hello",
-      "proto": 1,
-      "proto_max": 1,
       "proto_min": 1,
+      "proto_max": 1,
+      "browser": "chrome",
+      "label": "Work",
+      "extension": "abcdefghijklmnopabcdefghijklmnop",
+      "version": "0.10.0",
+      "page_access": true
+    },
+    "unlock_request": {
+      "op": "unlock_request"
+    },
+    "start_app": {
+      "op": "start_app"
+    },
+    "start_app_show": {
+      "op": "start_app",
+      "show": true
+    }
+  },
+  "app_plain": {
+    "hello": {
+      "op": "hello",
+      "proto_min": 1,
+      "proto_max": 1,
+      "proto": 1,
+      "app_version": "0.10.0",
       "state": "unlocked"
     },
     "hello_incompatible": {
-      "app_version": "0.10.0",
       "op": "hello",
-      "proto": null,
-      "proto_max": 1,
       "proto_min": 1,
+      "proto_max": 1,
+      "proto": null,
+      "app_version": "0.10.0",
       "state": "locked"
     },
     "state": {
@@ -33,81 +74,496 @@
       "state": "not_running"
     },
     "unlock": {
-      "accepted": true,
-      "op": "unlock"
+      "op": "unlock",
+      "accepted": true
+    },
+    "error": {
+      "op": "error",
+      "error": "not_paired"
     }
   },
-  "client_plain": {
-    "hello": {
-      "browser": "chrome",
-      "extension": "abcdefghijklmnopabcdefghijklmnop",
-      "label": "Work",
-      "op": "hello",
-      "page_access": true,
-      "proto_max": 1,
-      "proto_min": 1,
-      "version": "0.10.0"
+  "requests": {
+    "status": {
+      "req": 1,
+      "op": "status"
     },
-    "start_app": {
-      "op": "start_app"
+    "query": {
+      "req": 2,
+      "op": "query",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "purpose": "fill",
+      "username": "",
+      "password": ""
     },
-    "start_app_show": {
-      "op": "start_app",
-      "show": true
+    "query_save": {
+      "req": 3,
+      "op": "query",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "purpose": "save",
+      "username": "alice",
+      "password": "s3cret"
     },
-    "unlock_request": {
-      "op": "unlock_request"
+    "fill": {
+      "req": 4,
+      "op": "fill",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "trigger": "inline_menu",
+      "allow_http": false
+    },
+    "fill_likeliest": {
+      "req": 5,
+      "op": "fill",
+      "item_id": null,
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "trigger": "shortcut",
+      "allow_http": true
+    },
+    "fill_next_step": {
+      "req": 13,
+      "op": "fill",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "trigger": "next_step",
+      "allow_http": false
+    },
+    "otp": {
+      "req": 6,
+      "op": "otp",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ]
+    },
+    "otp_asked": {
+      "req": 15,
+      "op": "otp",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "trigger": "popup"
+    },
+    "copy": {
+      "req": 7,
+      "op": "copy",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "part": {
+        "type": "password"
+      }
+    },
+    "save": {
+      "req": 8,
+      "op": "save",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "title": "",
+      "username": "alice",
+      "password": "s3cret",
+      "group": "Work"
+    },
+    "update": {
+      "req": 9,
+      "op": "update",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "password": "n3w"
+    },
+    "update_username": {
+      "req": 19,
+      "op": "update",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "password": "s3cret",
+      "username": "alice@example.com"
+    },
+    "generate": {
+      "req": 10,
+      "op": "generate",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "rules": "minlength: 20; required: lower; required: digit;",
+      "minlength": 12,
+      "maxlength": 64,
+      "save": {
+        "username": null,
+        "title": "Example"
+      }
+    },
+    "copy_generated": {
+      "req": 14,
+      "op": "copy_generated",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "password": "q7vx2mz9kd4w8p1r6t3y"
+    },
+    "site_rule": {
+      "req": 11,
+      "op": "site_rule",
+      "kind": "never_save",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ]
+    },
+    "site_matching": {
+      "req": 17,
+      "op": "site_matching",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "host": true
+    },
+    "search": {
+      "req": 12,
+      "op": "search",
+      "text": "exam",
+      "top_url": "https://www.example.com/"
+    },
+    "delete": {
+      "req": 16,
+      "op": "delete",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ]
+    },
+    "link_code": {
+      "req": 18,
+      "op": "link_code",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ]
+    },
+    "scan_qr": {
+      "req": 20,
+      "op": "scan_qr",
+      "frame_url": "https://www.example.com/settings/2fa",
+      "top_url": "https://www.example.com/settings/2fa",
+      "image": "iVBORw0KGgo="
+    },
+    "scanned_code": {
+      "req": 21,
+      "op": "scanned_code",
+      "entry_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000004",
+      "frame_url": "https://accounts.example.com/login",
+      "top_url": "https://www.example.com/",
+      "frame_chain": [
+        "https://www.example.com/frame"
+      ],
+      "copy": false
+    },
+    "link_scanned": {
+      "req": 23,
+      "op": "link_scanned",
+      "entry_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000004",
+      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+      "frame_url": "https://www.example.com/settings/2fa",
+      "top_url": "https://www.example.com/settings/2fa"
     }
   },
-  "envelopes": {
-    "handshake": {
-      "d": "aGFuZHNoYWtl",
-      "t": "hs",
-      "v": 1
+  "responses": {
+    "status": {
+      "req": 1,
+      "ok": true,
+      "result": {
+        "pairing": "5c0fe1a2-0b3c-4d5e-8f60-000000000009",
+        "app_version": "0.10.0",
+        "policy": {
+          "fill_otp": true,
+          "copy_otp": true,
+          "auto_submit": false,
+          "confirm_fill": false,
+          "cross_origin_frames": "never",
+          "on_page_load": false,
+          "match_port": false,
+          "match_host": false
+        },
+        "items": 12,
+        "paused": false,
+        "scan_qr": true
+      }
     },
-    "hello": {
-      "d": "eyJvcCI6InVubG9ja19yZXF1ZXN0In0=",
-      "t": "hello",
-      "v": 1
+    "query": {
+      "req": 2,
+      "ok": true,
+      "result": {
+        "site": "example.com",
+        "level": "host",
+        "items": [
+          {
+            "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+            "title": "Example",
+            "username": "alice",
+            "email": "alice@example.com",
+            "has_password": true,
+            "has_totp": true,
+            "protection": "fill",
+            "favorite": false,
+            "downgrade": false,
+            "matches": true
+          }
+        ],
+        "never_fill": false,
+        "never_save": false,
+        "cross_origin": false,
+        "host_matching": true,
+        "policy": {
+          "fill_otp": true,
+          "copy_otp": true,
+          "auto_submit": false,
+          "confirm_fill": false,
+          "cross_origin_frames": "never",
+          "on_page_load": false,
+          "match_port": false,
+          "match_host": false
+        },
+        "save": null
+      }
     },
-    "message": {
-      "d": "c2VhbGVk",
-      "t": "msg",
-      "v": 1
+    "query_save": {
+      "req": 3,
+      "ok": true,
+      "result": {
+        "site": "example.com",
+        "level": null,
+        "items": [],
+        "never_fill": false,
+        "never_save": false,
+        "cross_origin": true,
+        "host_matching": false,
+        "policy": {
+          "fill_otp": true,
+          "copy_otp": true,
+          "auto_submit": false,
+          "confirm_fill": false,
+          "cross_origin_frames": "never",
+          "on_page_load": false,
+          "match_port": false,
+          "match_host": false
+        },
+        "save": {
+          "action": "update",
+          "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001"
+        }
+      }
     },
-    "session_handshake": {
-      "d": "aGFuZHNoYWtl",
-      "p": "5c0fe1a2-0b3c-4d5e-8f60-000000000009",
-      "t": "hs",
-      "v": 1
+    "query_add_username": {
+      "req": 3,
+      "ok": true,
+      "result": {
+        "site": "example.com",
+        "level": "host",
+        "items": [
+          {
+            "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+            "title": "Example",
+            "username": "alice",
+            "email": "alice@example.com",
+            "has_password": true,
+            "has_totp": true,
+            "protection": "fill",
+            "favorite": false,
+            "downgrade": false,
+            "matches": true
+          }
+        ],
+        "never_fill": false,
+        "never_save": false,
+        "cross_origin": false,
+        "host_matching": false,
+        "policy": {
+          "fill_otp": true,
+          "copy_otp": true,
+          "auto_submit": false,
+          "confirm_fill": false,
+          "cross_origin_frames": "never",
+          "on_page_load": false,
+          "match_port": false,
+          "match_host": false
+        },
+        "save": {
+          "action": "add_username",
+          "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001"
+        }
+      }
+    },
+    "fill": {
+      "req": 4,
+      "ok": true,
+      "result": {
+        "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+        "username": "alice",
+        "password": "s3cret",
+        "fields": [
+          {
+            "page_field": "pin",
+            "value": "4242"
+          }
+        ],
+        "otp": "123456",
+        "submit": false
+      }
+    },
+    "otp": {
+      "req": 6,
+      "ok": true,
+      "result": {
+        "code": "654321",
+        "copied": true,
+        "submit": true
+      }
+    },
+    "scanned": {
+      "req": 20,
+      "ok": true,
+      "result": {
+        "entry_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000004",
+        "issuer": "Example",
+        "account": "alice@example.com",
+        "added": true,
+        "code": "123456",
+        "valid_from_ms": 1790000010000,
+        "valid_until_ms": 1790000040000,
+        "copied": true,
+        "fill": true,
+        "link": {
+          "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+          "title": "Example",
+          "username": "alice"
+        },
+        "until_ms": 1790000315000
+      }
+    },
+    "scanned_hotp": {
+      "req": 21,
+      "ok": true,
+      "result": {
+        "entry_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000004",
+        "issuer": "Example",
+        "account": "alice@example.com",
+        "added": false,
+        "code": "755224",
+        "valid_from_ms": null,
+        "valid_until_ms": null,
+        "copied": false,
+        "fill": false,
+        "link": null,
+        "until_ms": 1790000315000
+      }
+    },
+    "saved": {
+      "req": 8,
+      "ok": true,
+      "result": {
+        "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000002"
+      }
+    },
+    "generated": {
+      "req": 10,
+      "ok": true,
+      "result": {
+        "password": "q7vx2mz9kd4w8p1r6t3y",
+        "username": "alice",
+        "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000003"
+      }
+    },
+    "found": {
+      "req": 12,
+      "ok": true,
+      "result": {
+        "items": [
+          {
+            "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
+            "title": "Example",
+            "username": "alice",
+            "email": "alice@example.com",
+            "has_password": true,
+            "has_totp": true,
+            "protection": "fill",
+            "favorite": false,
+            "downgrade": false,
+            "matches": true
+          }
+        ]
+      }
+    },
+    "done": {
+      "req": 9,
+      "ok": true,
+      "result": {}
+    },
+    "refused": {
+      "req": 5,
+      "ok": false,
+      "error": "http_downgrade"
     }
-  },
-  "policy_default": {
-    "auto_submit": false,
-    "confirm_fill": false,
-    "copy_otp": true,
-    "cross_origin_frames": "never",
-    "fill_otp": true,
-    "match_host": false,
-    "match_port": false,
-    "on_page_load": false
   },
   "pushes": {
+    "pair_pending": {
+      "push": "pair_pending",
+      "expires_in_ms": 120000
+    },
+    "paired": {
+      "push": "paired",
+      "pairing": "5c0fe1a2-0b3c-4d5e-8f60-000000000009"
+    },
     "pair_failed": {
       "push": "pair_failed",
       "reason": "expired"
     },
-    "pair_pending": {
-      "expires_in_ms": 120000,
-      "push": "pair_pending"
-    },
-    "paired": {
-      "pairing": "5c0fe1a2-0b3c-4d5e-8f60-000000000009",
-      "push": "paired"
-    },
     "ready": {
-      "pairing": "5c0fe1a2-0b3c-4d5e-8f60-000000000009",
-      "push": "ready"
+      "push": "ready",
+      "pairing": "5c0fe1a2-0b3c-4d5e-8f60-000000000009"
     },
     "revoked": {
       "push": "revoked"
@@ -129,407 +585,22 @@
     "denied",
     "expired",
     "rate_limited",
-    "not_found"
+    "not_found",
+    "no_account",
+    "several_accounts"
   ],
-  "requests": {
-    "copy": {
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "copy",
-      "part": {
-        "type": "password"
-      },
-      "req": 7
-    },
-    "copy_generated": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "op": "copy_generated",
-      "password": "q7vx2mz9kd4w8p1r6t3y",
-      "req": 14,
-      "top_url": "https://www.example.com/"
-    },
-    "delete": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "delete",
-      "req": 16,
-      "top_url": "https://www.example.com/"
-    },
-    "fill": {
-      "allow_http": false,
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "fill",
-      "req": 4,
-      "top_url": "https://www.example.com/",
-      "trigger": "inline_menu"
-    },
-    "fill_likeliest": {
-      "allow_http": true,
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": null,
-      "op": "fill",
-      "req": 5,
-      "top_url": "https://www.example.com/",
-      "trigger": "shortcut"
-    },
-    "fill_next_step": {
-      "allow_http": false,
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "fill",
-      "req": 13,
-      "top_url": "https://www.example.com/",
-      "trigger": "next_step"
-    },
-    "generate": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "maxlength": 64,
-      "minlength": 12,
-      "op": "generate",
-      "req": 10,
-      "rules": "minlength: 20; required: lower; required: digit;",
-      "save": {
-        "title": "Example",
-        "username": null
-      },
-      "top_url": "https://www.example.com/"
-    },
-    "link_code": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "link_code",
-      "req": 18,
-      "top_url": "https://www.example.com/"
-    },
-    "otp": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "otp",
-      "req": 6,
-      "top_url": "https://www.example.com/"
-    },
-    "otp_asked": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "otp",
-      "req": 15,
-      "top_url": "https://www.example.com/",
-      "trigger": "popup"
-    },
-    "query": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "op": "query",
-      "password": "",
-      "purpose": "fill",
-      "req": 2,
-      "top_url": "https://www.example.com/",
-      "username": ""
-    },
-    "query_save": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "op": "query",
-      "password": "s3cret",
-      "purpose": "save",
-      "req": 3,
-      "top_url": "https://www.example.com/",
-      "username": "alice"
-    },
-    "save": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "group": "Work",
-      "op": "save",
-      "password": "s3cret",
-      "req": 8,
-      "title": "",
-      "top_url": "https://www.example.com/",
-      "username": "alice"
-    },
-    "search": {
-      "op": "search",
-      "req": 12,
-      "text": "exam",
-      "top_url": "https://www.example.com/"
-    },
-    "site_matching": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "host": true,
-      "op": "site_matching",
-      "req": 17,
-      "top_url": "https://www.example.com/"
-    },
-    "site_rule": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "kind": "never_save",
-      "op": "site_rule",
-      "req": 11,
-      "top_url": "https://www.example.com/"
-    },
-    "status": {
-      "op": "status",
-      "req": 1
-    },
-    "update": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "update",
-      "password": "n3w",
-      "req": 9,
-      "top_url": "https://www.example.com/"
-    },
-    "update_username": {
-      "frame_chain": [
-        "https://www.example.com/frame"
-      ],
-      "frame_url": "https://accounts.example.com/login",
-      "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-      "op": "update",
-      "password": "s3cret",
-      "req": 19,
-      "top_url": "https://www.example.com/",
-      "username": "alice@example.com"
-    }
+  "policy_default": {
+    "fill_otp": true,
+    "copy_otp": true,
+    "auto_submit": false,
+    "confirm_fill": false,
+    "cross_origin_frames": "never",
+    "on_page_load": false,
+    "match_port": false,
+    "match_host": false
   },
-  "responses": {
-    "done": {
-      "ok": true,
-      "req": 9,
-      "result": {}
-    },
-    "fill": {
-      "ok": true,
-      "req": 4,
-      "result": {
-        "fields": [
-          {
-            "page_field": "pin",
-            "value": "4242"
-          }
-        ],
-        "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-        "otp": "123456",
-        "password": "s3cret",
-        "submit": false,
-        "username": "alice"
-      }
-    },
-    "found": {
-      "ok": true,
-      "req": 12,
-      "result": {
-        "items": [
-          {
-            "downgrade": false,
-            "email": "alice@example.com",
-            "favorite": false,
-            "has_password": true,
-            "has_totp": true,
-            "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-            "matches": true,
-            "protection": "fill",
-            "title": "Example",
-            "username": "alice"
-          }
-        ]
-      }
-    },
-    "generated": {
-      "ok": true,
-      "req": 10,
-      "result": {
-        "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000003",
-        "password": "q7vx2mz9kd4w8p1r6t3y",
-        "username": "alice"
-      }
-    },
-    "otp": {
-      "ok": true,
-      "req": 6,
-      "result": {
-        "code": "654321",
-        "copied": true,
-        "submit": true
-      }
-    },
-    "query": {
-      "ok": true,
-      "req": 2,
-      "result": {
-        "cross_origin": false,
-        "host_matching": true,
-        "items": [
-          {
-            "downgrade": false,
-            "email": "alice@example.com",
-            "favorite": false,
-            "has_password": true,
-            "has_totp": true,
-            "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-            "matches": true,
-            "protection": "fill",
-            "title": "Example",
-            "username": "alice"
-          }
-        ],
-        "level": "host",
-        "never_fill": false,
-        "never_save": false,
-        "policy": {
-          "auto_submit": false,
-          "confirm_fill": false,
-          "copy_otp": true,
-          "cross_origin_frames": "never",
-          "fill_otp": true,
-          "match_host": false,
-          "match_port": false,
-          "on_page_load": false
-        },
-        "save": null,
-        "site": "example.com"
-      }
-    },
-    "query_add_username": {
-      "ok": true,
-      "req": 3,
-      "result": {
-        "cross_origin": false,
-        "host_matching": false,
-        "items": [
-          {
-            "downgrade": false,
-            "email": "alice@example.com",
-            "favorite": false,
-            "has_password": true,
-            "has_totp": true,
-            "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001",
-            "matches": true,
-            "protection": "fill",
-            "title": "Example",
-            "username": "alice"
-          }
-        ],
-        "level": "host",
-        "never_fill": false,
-        "never_save": false,
-        "policy": {
-          "auto_submit": false,
-          "confirm_fill": false,
-          "copy_otp": true,
-          "cross_origin_frames": "never",
-          "fill_otp": true,
-          "match_host": false,
-          "match_port": false,
-          "on_page_load": false
-        },
-        "save": {
-          "action": "add_username",
-          "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001"
-        },
-        "site": "example.com"
-      }
-    },
-    "query_save": {
-      "ok": true,
-      "req": 3,
-      "result": {
-        "cross_origin": true,
-        "host_matching": false,
-        "items": [],
-        "level": null,
-        "never_fill": false,
-        "never_save": false,
-        "policy": {
-          "auto_submit": false,
-          "confirm_fill": false,
-          "copy_otp": true,
-          "cross_origin_frames": "never",
-          "fill_otp": true,
-          "match_host": false,
-          "match_port": false,
-          "on_page_load": false
-        },
-        "save": {
-          "action": "update",
-          "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000001"
-        },
-        "site": "example.com"
-      }
-    },
-    "refused": {
-      "error": "http_downgrade",
-      "ok": false,
-      "req": 5
-    },
-    "saved": {
-      "ok": true,
-      "req": 8,
-      "result": {
-        "item_id": "5c0fe1a2-0b3c-4d5e-8f60-000000000002"
-      }
-    },
-    "status": {
-      "ok": true,
-      "req": 1,
-      "result": {
-        "app_version": "0.10.0",
-        "items": 12,
-        "pairing": "5c0fe1a2-0b3c-4d5e-8f60-000000000009",
-        "paused": false,
-        "policy": {
-          "auto_submit": false,
-          "confirm_fill": false,
-          "copy_otp": true,
-          "cross_origin_frames": "never",
-          "fill_otp": true,
-          "match_host": false,
-          "match_port": false,
-          "on_page_load": false
-        }
-      }
-    }
+  "limits": {
+    "scan_bytes": 368640,
+    "scan_side": 4096
   }
 }

@@ -166,6 +166,14 @@ export const opSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("delete"), item_id: id, ...facts }),
   /** The site's login whose code the user links in Lockra (the save prompt took a code). */
   z.object({ op: z.literal("link_code"), item_id: id, ...facts }),
+  /** The tab's visible part as the browser captured it (a PNG or a JPEG in base64), the facts of
+   *  its page: Lockra adds the account of the QR code in it. */
+  z.object({ op: z.literal("scan_qr"), ...facts, image: z.string() }),
+  /** The code of the account a scan answered moments before on this site; `copy`: on the
+   *  clipboard too. */
+  z.object({ op: z.literal("scanned_code"), entry_id: id, ...facts, copy: z.boolean() }),
+  /** That account linked to the site's login without a code, which the scan offered. */
+  z.object({ op: z.literal("link_scanned"), entry_id: id, item_id: id, ...facts }),
 ]);
 export type Op = z.infer<typeof opSchema>;
 export type OpName = Op["op"];
@@ -193,6 +201,10 @@ export const REFUSALS = [
   "expired",
   "rate_limited",
   "not_found",
+  /** A scan's capture holds no account Lockra can add. */
+  "no_account",
+  /** It holds more than one: Lockra's import takes them. */
+  "several_accounts",
 ] as const;
 export type Refusal = (typeof REFUSALS)[number];
 export const refusalSchema = z.enum(REFUSALS);
@@ -239,6 +251,8 @@ export const statusAnswerSchema = z.object({
   policy: policySchema,
   items: count,
   paused: z.boolean(),
+  /** Lockra adds the account of a page's QR code (`scan_qr`); an older one says nothing. */
+  scan_qr: z.boolean().default(false),
 });
 export type StatusAnswer = z.infer<typeof statusAnswerSchema>;
 
@@ -284,6 +298,32 @@ export const otpAnswerSchema = z.object({
 });
 export type OtpAnswer = z.infer<typeof otpAnswerSchema>;
 
+/** A scan's answer, and the scanned account's code asked for again: every field always there, in
+ *  the app's order. The window of a time-based code (Unix ms, the end excluded); both null for a
+ *  counter-based one. `fill`: the code may go into the frame the request named; `link`: the site's
+ *  login without a code it may be linked to; `until_ms`: the codes come until then. */
+export const scannedAnswerSchema = z.object({
+  entry_id: id,
+  issuer: z.string(),
+  account: z.string(),
+  /** The scan added it; false: it was in Lockra already. */
+  added: z.boolean(),
+  code: z.string(),
+  valid_from_ms: count.nullable(),
+  valid_until_ms: count.nullable(),
+  copied: z.boolean(),
+  fill: z.boolean(),
+  link: z.object({ item_id: id, title: z.string(), username: z.string() }).nullable(),
+  until_ms: count,
+});
+export type ScannedAnswer = z.infer<typeof scannedAnswerSchema>;
+
+/** The most bytes of a scan's capture, decoded (the app's `MAX_SCAN_BYTES`): with its base64 and
+ *  two addresses of the longest it fits in one message of the channel. */
+export const MAX_SCAN_BYTES = 360 * 1024;
+/** The longest side of a scan's capture in pixels (the app's `MAX_SCAN_SIDE`). */
+export const MAX_SCAN_SIDE = 4096;
+
 export const foundSchema = z.object({ items: z.array(itemSummarySchema) });
 export const savedSchema = z.object({ item_id: id });
 export const generateAnswerSchema = z.object({
@@ -310,6 +350,9 @@ export const ANSWER_SCHEMAS = {
   search: foundSchema,
   delete: doneSchema,
   link_code: doneSchema,
+  scan_qr: scannedAnswerSchema,
+  scanned_code: scannedAnswerSchema,
+  link_scanned: doneSchema,
 } as const satisfies Record<OpName, z.ZodType>;
 export type AnswerOf<O extends OpName> = z.infer<(typeof ANSWER_SCHEMAS)[O]>;
 

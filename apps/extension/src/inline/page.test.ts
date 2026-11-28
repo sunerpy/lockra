@@ -10,6 +10,7 @@ function setup(
   observers: {
     IntersectionObserver?: typeof IntersectionObserver;
     ResizeObserver?: typeof ResizeObserver;
+    now?: () => number;
   } = {},
 ) {
   document.body.innerHTML = `<div id="root"></div>`;
@@ -530,5 +531,142 @@ describe("deleting from the menu", () => {
     // Pressed from the keyboard, it has no point: the checks run at the frame's middle.
     click(button("删除"), 0);
     expect(posted.at(-1)).toMatchObject({ action: { type: "delete" }, point: null });
+  });
+});
+
+describe("the card of a scanned QR code", () => {
+  const T = 1_760_000_040_000;
+  const card = (change: Partial<Extract<InlineView, { view: "scanned" }>> = {}): InlineView => ({
+    view: "scanned",
+    site: "www.example.com",
+    issuer: "Example",
+    account: "alice@example.com",
+    added: true,
+    code: "123456",
+    validFrom: T,
+    validUntil: T + 60_000,
+    until: T + 300_000,
+    fill: true,
+    link: null,
+    ...change,
+  });
+
+  /** The ring's arc: how much of its circle it draws. */
+  function drawn(root: HTMLElement): number {
+    const arc = root.querySelector("[data-ring] circle:last-child");
+    const length = Number(arc?.getAttribute("stroke-dasharray"));
+    return 1 - Number(arc?.getAttribute("stroke-dashoffset")) / length;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the account and its code, the ring with what is left of the code's window", () => {
+    vi.useFakeTimers();
+    const time = { now: T + 15_000 };
+    const { show, root } = setup("a".repeat(32), { now: () => time.now });
+    show(card());
+    expect(root().textContent).toContain("已添加到 Lockra");
+    expect(root().textContent).toContain("Example");
+    expect(root().textContent).toContain("alice@example.com");
+    const code = root().querySelector("[data-code]");
+    expect(code?.textContent).toBe("123 456");
+    expect(code?.getAttribute("aria-label")).toBe("1 2 3 4 5 6");
+    // Sixty seconds, fifteen gone: three quarters left.
+    expect(drawn(root())).toBeCloseTo(0.75);
+    expect(root().querySelector("[data-seconds]")?.textContent).toBe("45 秒");
+    // Each second the ring and its seconds, nothing else: the card keeps its size and its nodes.
+    const ring = root().querySelector("[data-ring]");
+    time.now += 1_000;
+    vi.advanceTimersByTime(1_000);
+    expect(root().querySelector("[data-seconds]")?.textContent).toBe("44 秒");
+    expect(drawn(root())).toBeCloseTo(44 / 60);
+    expect(root().querySelector("[data-ring]")).toBe(ring);
+    // The window's end: empty, until the background sends the next code.
+    time.now = T + 61_000;
+    vi.advanceTimersByTime(1_000);
+    expect(root().querySelector("[data-seconds]")?.textContent).toBe("0 秒");
+    expect(drawn(root())).toBeCloseTo(0);
+  });
+
+  it("stops its seconds once it goes, or another view takes its place", () => {
+    vi.useFakeTimers();
+    const { show, close, root } = setup("a".repeat(32), { now: () => T + 15_000 });
+    show(card());
+    expect(vi.getTimerCount()).toBe(1);
+    show({ view: "confirm", item: GITHUB });
+    expect(vi.getTimerCount()).toBe(0);
+    show(card());
+    expect(vi.getTimerCount()).toBe(1);
+    close();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(root().textContent).toBe("");
+  });
+
+  it("shows a counter-based code with no ring and no seconds", () => {
+    vi.useFakeTimers();
+    const { show, root } = setup("a".repeat(32), { now: () => T });
+    show(card({ code: "755224", validFrom: null, validUntil: null, added: false }));
+    expect(root().textContent).toContain("已在 Lockra 中");
+    expect(root().querySelector("[data-code]")?.textContent).toBe("755 224");
+    expect(root().querySelector("[data-ring]")).toBeNull();
+    expect(root().textContent).toContain("基于计数器");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sends its buttons' clicks: copy, fill and link; no fill where the code may not go in", () => {
+    const { posted, show } = setup("a".repeat(32), { now: () => T });
+    show(card({ link: { title: "GitHub", username: "octocat" } }));
+    click(button("复制验证码"));
+    expect(posted.at(-1)).toEqual({
+      kind: "action",
+      action: { type: "copy" },
+      point: { x: 12, y: 34 },
+      trusted: false,
+    });
+    click(button("填入验证码"));
+    expect(posted.at(-1)).toMatchObject({ kind: "action", action: { type: "fill" } });
+    click(button("关联到「GitHub」"));
+    expect(posted.at(-1)).toMatchObject({ kind: "action", action: { type: "link_code" } });
+    click(button("关闭"));
+    expect(posted.at(-1)).toMatchObject({ kind: "action", action: { type: "close" } });
+    show(card({ fill: false }));
+    expect(button("填入验证码")).toBeUndefined();
+    expect(button("复制验证码")).toBeDefined();
+    expect(button("关联到「GitHub」")).toBeUndefined();
+  });
+
+  it("says what its last request did: copied, no field for the code, linked, or refused", () => {
+    const { show, root } = setup("a".repeat(32), { now: () => T });
+    show(card({ copied: true }));
+    expect(root().textContent).toContain("已复制，Lockra 会按时清空剪贴板");
+    show(card({ copied: true, missing: true }));
+    expect(root().textContent).toContain("没找到验证码框：验证码已复制，请粘贴到验证码框中。");
+    expect(root().textContent).not.toContain("已复制，Lockra");
+    show(card({ missing: true }));
+    expect(root().textContent).toContain("没找到验证码框：请先复制验证码，再粘贴到验证码框中。");
+    show(card({ linked: "GitHub" }));
+    expect(root().textContent).toContain("已关联到「GitHub」");
+    show(card({ error: "rate_limited" }));
+    expect(root().querySelector("[role=alert]")?.textContent).toBe(
+      "请求太频繁，Lockra 暂停了这个扩展。",
+    );
+    show(card({ error: "no_match" }));
+    expect(root().textContent).toContain("请重新扫描");
+  });
+
+  it("says why a scan added no account", () => {
+    const { show, root } = setup();
+    show({ view: "notice", site: "www.example.com", refusal: "navigated", scan: true });
+    expect(root().textContent).toContain("没有添加账号");
+    expect(root().textContent).toContain("截图时页面变了，没有添加账号。");
+    expect(root().textContent).not.toContain("Lockra 没有填充");
+    show({ view: "notice", site: "www.example.com", refusal: "several_accounts", scan: true });
+    expect(root().textContent).toContain("「验证码」页导入");
+    // A fill's notice keeps its own words.
+    show({ view: "notice", site: "www.example.com", refusal: "navigated" });
+    expect(root().textContent).toContain("Lockra 没有填充");
+    expect(root().textContent).toContain("页面已经变了，没有填充。");
   });
 });

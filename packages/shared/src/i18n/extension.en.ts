@@ -8,6 +8,8 @@ export const extensionEn: typeof extensionZhCN = {
       "Fill passwords and codes from Lockra on your computer. The extension itself keeps no logins.",
     commandFill: "Fill a login for this site",
     commandMenu: "Open Lockra's menu at the field",
+    commandScan: "Scan this page's QR code",
+    menuScan: "Add the QR code's account to Lockra",
   },
   name: "Lockra extension",
   state: {
@@ -62,6 +64,27 @@ export const extensionEn: typeof extensionZhCN = {
     footerNoShortcut: "No fill shortcut set",
     openLockra: "Open Lockra",
     loading: "Connecting to Lockra…",
+    scan: "Scan this page's QR code",
+    scanning: "Scanning…",
+  },
+  scan: {
+    added: "Added to Lockra",
+    existing: "Already in Lockra",
+    copy: "Copy code",
+    fill: "Fill the code",
+    link: "Link to “{title}”",
+    linkHint: "Once linked, Lockra fills this account's code when you sign in to this site.",
+    linked: "Linked to “{title}”",
+    copied: "Copied; Lockra clears the clipboard in time",
+    missing: "No code field found: copy the code, then paste it into the code field.",
+    missingCopied: "No code field found: the code is copied, paste it into the code field.",
+    seconds: "{n} s",
+    counter: "Counter-based",
+    failedTitle: "No account added",
+    navigated: "The page changed while it was captured: no account was added.",
+    cardNavigated: "The page changed: Lockra did nothing.",
+    expired: "This account was scanned on another site, or more than 5 minutes ago: scan it again.",
+    gone: "This account is no longer in Lockra: scan the QR code again.",
   },
   http: {
     title: "This page is not encrypted (HTTP)",
@@ -292,6 +315,13 @@ export const extensionEn: typeof extensionZhCN = {
     navigated: "The page changed: nothing was filled.",
     no_code_field:
       "No code field found on the page: click into the code field, then fill the code.",
+    no_account: "No QR code of an account to add was found in the window.",
+    several_accounts:
+      "There is more than one account in the window: leave one account's QR code in view, or import them on Lockra's Codes page.",
+    too_large:
+      "The capture is too large for Lockra: make the browser window smaller and try again.",
+    capture_failed: "This page could not be captured.",
+    update_app: "Update Lockra to add QR codes from web pages.",
     other: "Not done ({code}).",
   },
 };

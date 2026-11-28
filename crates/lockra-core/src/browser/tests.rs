@@ -187,6 +187,33 @@ fn a_session_counts_its_requests_by_the_minute_and_its_sites_by_ten() {
 }
 
 #[test]
+fn a_session_keeps_its_scans_by_account_and_site_for_five_minutes() {
+    let start = Instant::now();
+    let mut session = SessionState::new(Uuid::nil(), ClientInfo::default());
+    let (one, two) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let scan = |entry, site: &str, after: u64| Scanned {
+        entry,
+        site: site.into(),
+        at: start + Duration::from_secs(after),
+        at_ms: 1_790_000_000_000 + after * 1000,
+        added: after == 0,
+    };
+    session.scanned(scan(one, "a.example", 0));
+    session.scanned(scan(one, "b.example", 60));
+    let lately = |session: &SessionState, entry, site, after: u64| session.scanned_lately(entry, site, start + Duration::from_secs(after)).cloned();
+    assert_eq!(lately(&session, one, "a.example", 0).map(|s| s.until_ms()), Some(1_790_000_300_000));
+    assert!(lately(&session, one, "b.example", 60).is_some(), "each site its own");
+    assert!(lately(&session, two, "a.example", 0).is_none());
+    assert!(lately(&session, one, "a.example", 300).is_none(), "five minutes, not a moment more");
+    // Scanned again: its time starts over, and what is past its five minutes goes.
+    session.scanned(scan(one, "a.example", 299));
+    assert_eq!(session.scanned.len(), 2);
+    assert_eq!(lately(&session, one, "a.example", 500).map(|s| (s.added, s.until_ms())), Some((false, 1_790_000_599_000)));
+    session.scanned(scan(two, "a.example", 400));
+    assert_eq!(session.scanned.iter().map(|s| (s.entry, s.site.as_str())).collect::<Vec<_>>(), [(one, "a.example"), (two, "a.example")]);
+}
+
+#[test]
 fn what_an_extension_says_is_cleaned() {
     let client =
         ClientInfo { browser: " Chrome\n".into(), label: "\u{1b}[31mWork".into(), extension: "x".repeat(300), version: "1.0".into(), page_access: true };

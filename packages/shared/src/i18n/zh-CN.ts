@@ -1192,6 +1192,8 @@ export const zhCN = {
           generated: "生成密码",
           refused: "拒绝：{reason}",
           paused: "已暂停：请求过于频繁",
+          code_added: "添加「{title}」的验证码",
+          code_linked: "为「{title}」关联验证码",
         },
       },
       backgroundPrompt: {

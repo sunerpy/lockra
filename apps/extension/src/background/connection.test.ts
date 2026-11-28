@@ -3,7 +3,9 @@
 // with the code, sessions, locking and unlocking, revoking, the host's `not_running`, a missing host.
 import { FakeApp } from "../test/fake-app";
 import { ManualClock } from "../test/clock";
+import { Channel } from "../noise/channel";
 import { generateKeyPair, type KeyPair } from "../noise/crypto";
+import { NoiseError } from "../noise/errors";
 import { Connection, type Keys, type PairingRecord } from "./connection";
 import type { ClientInfo } from "../protocol/schemas";
 
@@ -231,6 +233,7 @@ describe("a session", () => {
         },
         items: 3,
         paused: false,
+        scan_qr: true,
       },
     });
     app.handlers.search = () => ({ error: "paused" });
@@ -275,6 +278,48 @@ describe("a session", () => {
     expect(saved.ok).toBe(true);
     expect(app.requests.at(-1)?.username).toBe(long);
     expect(app.posted.filter((m) => m.t === "msg").length).toBeGreaterThan(3);
+  });
+
+  it("refuses at once a request longer than eight fragments hold, and sends the next", async () => {
+    const context = await setup();
+    await paired(context);
+    const { app, connection } = context;
+    app.handlers.save = () => ({ item_id: crypto.randomUUID() });
+    const sent = app.posted.length;
+    const save = (username: string) =>
+      connection.request({
+        op: "save",
+        frame_url: "https://example.com/",
+        top_url: "https://example.com/",
+        title: "",
+        username,
+        password: "p",
+        group: null,
+      });
+    // Eight fragments of 65 518 bytes: 524 144, under the 512 KiB a message may have.
+    expect(await save("x".repeat(524_144))).toEqual({ ok: false, error: "too_long" });
+    expect(connection.busy).toBe(false);
+    expect(app.posted.length).toBe(sent);
+    expect((await connection.request({ op: "status" })).ok).toBe(true);
+    // One that fits goes, in eight fragments.
+    const fits = await save("y".repeat(523_900));
+    expect(fits.ok).toBe(true);
+    expect(app.requests.map((r) => r.op)).toEqual(["status", "save"]);
+  });
+
+  it("keeps sending after a message it could not seal, whose request fails at once", async () => {
+    const context = await setup();
+    await paired(context);
+    const { app, connection } = context;
+    const seal = vi
+      .spyOn(Channel.prototype, "seal")
+      .mockRejectedValueOnce(new NoiseError("too_long"))
+      .mockRejectedValueOnce(new Error("WebCrypto failed"));
+    expect(await connection.request({ op: "status" })).toEqual({ ok: false, error: "too_long" });
+    expect(await connection.request({ op: "status" })).toEqual({ ok: false, error: "ended" });
+    seal.mockRestore();
+    expect((await connection.request({ op: "status" })).ok).toBe(true);
+    expect(app.requests.map((r) => r.op)).toEqual(["status"]);
   });
 
   it("gives up on an answer that does not come", async () => {

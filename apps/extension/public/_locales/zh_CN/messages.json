@@ -14,5 +14,13 @@
   "commandMenu": {
     "message": "在输入框旁打开 Lockra 菜单",
     "description": "The menu shortcut's name on the browser's shortcuts page."
+  },
+  "commandScan": {
+    "message": "扫描本页二维码",
+    "description": "The scan command's name on the browser's shortcuts page (no key of its own)."
+  },
+  "menuScan": {
+    "message": "用 Lockra 添加二维码里的账号",
+    "description": "The right-click menu's item: the account of the page's QR code into Lockra."
   }
 }

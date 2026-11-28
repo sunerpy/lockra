@@ -14,7 +14,7 @@ import type {
 } from "../shared/messages";
 import { AVATAR_RADIUS, AVATAR_TEXT, autoColor, initial } from "../shared/avatar-look";
 import { type IconName, icon, logo } from "../shared/icons";
-import { refusalText } from "../shared/refusal";
+import { refusalText, scanText } from "../shared/refusal";
 
 export interface InlinePort {
   post(message: InlineToBackground): void;
@@ -32,9 +32,36 @@ export interface InlineOptions {
   /** The browser's observers (the tests give theirs; jsdom has none). */
   IntersectionObserver?: typeof IntersectionObserver | undefined;
   ResizeObserver?: typeof ResizeObserver | undefined;
+  /** The time, for the ring of a scanned code (the tests give theirs). */
+  now?: () => number;
 }
 
 type Child = Node | string | null | undefined | false;
+
+type Scanned = Extract<InlineView, { view: "scanned" }>;
+
+const SVG = "http://www.w3.org/2000/svg";
+/** The scanned code's ring: its size and its line. */
+const RING = 20;
+const RING_STROKE = 2.5;
+
+/** What is left of a code's window, 0..1, and its whole seconds (as @lockra/ui's CountdownRing). */
+function remaining(
+  from: number,
+  until: number,
+  now: number,
+): { fraction: number; seconds: number } {
+  const span = Math.max(1, until - from);
+  const left = Math.min(span, Math.max(0, until - now));
+  return { fraction: left / span, seconds: Math.ceil(left / 1000) };
+}
+
+/** A code split for reading: `123 456`, `1234 5678`, `123 4567` (as the app shows it). */
+function grouped(code: string): string {
+  if (code.length === 6 || code.length === 7) return `${code.slice(0, 3)} ${code.slice(3)}`;
+  if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
+  return code;
+}
 
 /** IntersectionObserver v2's options (Chromium): the frame's visibility, occlusion included. */
 /** A list's row, and how many show before it scrolls. */
@@ -55,6 +82,8 @@ export class InlinePage {
   private lastHeight = -1;
   /** A searchable list's parts, kept while its view changes: the box keeps its text and focus. */
   private searching: { hint: HTMLElement; rows: HTMLElement } | null = null;
+  /** A scanned code's second, which moves its ring. */
+  private ticker: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly options: InlineOptions) {
     this.root = options.doc.getElementById("root") ?? options.doc.body;
@@ -213,12 +242,19 @@ export class InlinePage {
   }
 
   private clear(): void {
+    this.stopTicker();
     this.view = null;
     this.searching = null;
     this.root.replaceChildren();
   }
 
+  private stopTicker(): void {
+    if (this.ticker !== undefined) clearInterval(this.ticker);
+    this.ticker = undefined;
+  }
+
   private render(view: InlineView): void {
+    this.stopTicker();
     if (this.view?.view !== view.view) this.revealed = false;
     const before = this.view;
     this.view = view;
@@ -243,7 +279,9 @@ export class InlinePage {
         ? this.prompt(view)
         : view.view === "username"
           ? this.usernamePrompt(view)
-          : this.menu(view);
+          : view.view === "scanned"
+            ? this.scanned(view)
+            : this.menu(view);
     this.root.replaceChildren(body);
     this.afterRender();
   }
@@ -253,6 +291,7 @@ export class InlinePage {
    *  buttons ask it may be nothing it knows. A reload of the extension instead. */
   private stale(): void {
     const t = (key: ExtensionKey) => this.t(key);
+    this.stopTicker();
     this.view = null;
     this.searching = null;
     const reload = this.button(
@@ -284,7 +323,9 @@ export class InlinePage {
     this.afterRender();
   }
 
-  private hint(view: Exclude<InlineView, { view: "save" | "update" | "username" }>): string {
+  private hint(
+    view: Exclude<InlineView, { view: "save" | "update" | "username" | "scanned" }>,
+  ): string {
     const site = "site" in view ? view.site : "";
     return view.view === "list"
       ? view.code
@@ -296,7 +337,9 @@ export class InlinePage {
   }
 
   /** The menu's frame: a header, the content, a footer of keys. */
-  private menu(view: Exclude<InlineView, { view: "save" | "update" | "username" }>): HTMLElement {
+  private menu(
+    view: Exclude<InlineView, { view: "save" | "update" | "username" | "scanned" }>,
+  ): HTMLElement {
     const t = (key: ExtensionKey, params?: Params) => this.t(key, params);
     const hint = this.el(
       "span",
@@ -339,11 +382,13 @@ export class InlinePage {
         footer = t("inline.escFooter");
         break;
       case "notice":
-        content = this.message(
-          "info",
-          t("inline.noticeTitle"),
-          refusalText(this.options.t, view.refusal),
-        );
+        content = view.scan
+          ? this.message("info", t("scan.failedTitle"), scanText(this.options.t, view.refusal))
+          : this.message(
+              "info",
+              t("inline.noticeTitle"),
+              refusalText(this.options.t, view.refusal),
+            );
         footer = t("inline.escFooter");
         break;
     }
@@ -679,6 +724,157 @@ export class InlinePage {
         add,
       ),
     );
+  }
+
+  /** The account of the QR code just scanned, at the top right in the save prompt's frame: its
+   *  code and the ring of what is left of its window, its buttons, and what its last request did.
+   *  Each second moves the ring and its seconds only: a frame that changes its height starts its
+   *  wait before a click counts again. */
+  private scanned(view: Scanned): HTMLElement {
+    const t = (key: ExtensionKey, params?: Params) => this.t(key, params);
+    const code = this.el(
+      "span",
+      "mono block text-[24px] leading-tight font-semibold tracking-[0.04em] whitespace-nowrap tabular-nums text-fg",
+      grouped(view.code),
+    );
+    code.dataset.code = "";
+    code.setAttribute("aria-label", Array.from(view.code).join(" "));
+    const account = this.el(
+      "div",
+      "flex items-center gap-3 rounded-6 bg-inset px-3 py-2.5 hairline",
+      this.el(
+        "div",
+        "min-w-0 flex-1",
+        this.el(
+          "span",
+          "block truncate text-[13px] font-semibold text-fg",
+          view.issuer || view.account,
+        ),
+        view.issuer && view.account
+          ? this.el("span", "block truncate text-[12px] text-fg-muted", view.account)
+          : null,
+        code,
+      ),
+      view.validFrom !== null && view.validUntil !== null
+        ? this.countdown(view.validFrom, view.validUntil)
+        : this.el("span", "shrink-0 text-[11px] text-fg-subtle", t("scan.counter")),
+    );
+    const buttons = this.el(
+      "div",
+      "flex flex-wrap items-center gap-2",
+      this.button(
+        t("scan.copy"),
+        view.fill ? "outline" : "primary",
+        (event) => this.act({ type: "copy" }, event),
+        "copy",
+      ),
+      view.fill
+        ? this.button(
+            t("scan.fill"),
+            "primary",
+            (event) => this.act({ type: "fill" }, event),
+            "key",
+          )
+        : null,
+    );
+    const link = view.link
+      ? this.el(
+          "div",
+          "flex flex-col items-start gap-1.5 rounded-6 bg-inset px-3 py-2",
+          this.el("p", "text-[12px] leading-snug text-fg-muted", t("scan.linkHint")),
+          this.button(
+            t("scan.link", { title: view.link.title }),
+            "outline",
+            (event) => this.act({ type: "link_code" }, event),
+            "key",
+          ),
+        )
+      : null;
+    const note = (name: IconName, text: string) =>
+      this.el(
+        "p",
+        "flex items-start gap-2 text-[12px] leading-snug text-fg-muted",
+        this.el("span", "mt-0.5 shrink-0 text-fg-subtle", icon(this.options.doc, name, 14)),
+        text,
+      );
+    const notes = [
+      view.missing
+        ? note("info", t(view.copied ? "scan.missingCopied" : "scan.missing"))
+        : view.copied
+          ? note("check", t("scan.copied"))
+          : null,
+      view.linked === undefined ? null : note("check", t("scan.linked", { title: view.linked })),
+    ];
+    const error = view.error
+      ? this.el(
+          "p",
+          "text-[12px] leading-snug text-danger",
+          scanText(this.options.t, view.error, true),
+        )
+      : null;
+    if (error) error.setAttribute("role", "alert");
+    return this.el(
+      "div",
+      "flex flex-col gap-3 overflow-hidden rounded-14 border border-border bg-surface-solid p-4",
+      this.el(
+        "div",
+        "flex items-center gap-2.5",
+        logo(this.options.doc, 20),
+        this.el(
+          "span",
+          "min-w-0 flex-1 truncate text-[14px] font-semibold text-fg",
+          t(view.added ? "scan.added" : "scan.existing"),
+        ),
+        this.iconButton("x", t("inline.close"), () => this.act({ type: "close" })),
+      ),
+      account,
+      buttons,
+      link,
+      ...notes,
+      error,
+    );
+  }
+
+  /** A code's ring and its seconds, moved each second; their size stays. */
+  private countdown(from: number, until: number): HTMLElement {
+    const doc = this.options.doc;
+    const now = this.options.now ?? (() => Date.now());
+    const radius = (RING - RING_STROKE) / 2;
+    const length = 2 * Math.PI * radius;
+    const svg = doc.createElementNS(SVG, "svg");
+    svg.setAttribute("width", String(RING));
+    svg.setAttribute("height", String(RING));
+    svg.setAttribute("viewBox", `0 0 ${RING} ${RING}`);
+    svg.setAttribute("aria-hidden", "true");
+    svg.dataset.ring = "";
+    const circle = (className: string) => {
+      const node = doc.createElementNS(SVG, "circle");
+      node.setAttribute("cx", String(RING / 2));
+      node.setAttribute("cy", String(RING / 2));
+      node.setAttribute("r", String(radius));
+      node.setAttribute("fill", "none");
+      node.setAttribute("stroke-width", String(RING_STROKE));
+      node.setAttribute("class", className);
+      return node;
+    };
+    const arc = circle("stroke-[var(--meter)]");
+    arc.setAttribute("stroke-linecap", "round");
+    arc.setAttribute("stroke-dasharray", String(length));
+    arc.setAttribute("transform", `rotate(-90 ${RING / 2} ${RING / 2})`);
+    svg.append(circle("stroke-[var(--track)]"), arc);
+    const seconds = this.el(
+      "span",
+      "mono text-[11px] whitespace-nowrap tabular-nums text-fg-muted",
+    );
+    seconds.dataset.seconds = "";
+    const tick = () => {
+      const left = remaining(from, until, now());
+      arc.setAttribute("stroke-dashoffset", String(length * (1 - left.fraction)));
+      seconds.textContent = this.t("scan.seconds", { n: left.seconds });
+    };
+    tick();
+    this.ticker = setInterval(tick, 1_000);
+    return this.el("div", "flex w-12 shrink-0 flex-col items-center gap-1", svg, seconds);
   }
 
   /** The save or update prompt at the top right. */

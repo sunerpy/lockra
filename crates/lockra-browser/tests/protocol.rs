@@ -12,9 +12,12 @@ use lockra_browser::noise::{PAIRING_CODE_INFO, PAIRING_PATTERN, PROLOGUE, Respon
 use lockra_browser::protocol::{Answer, AppPlain, AppState, ClientPlain, Envelope, Kind, Op, Outgoing, Push, Request, Response};
 use lockra_core::{
     BrowserPolicy, ClientInfo, CopyGeneratedRequest, CopyRequest, DeleteRequest, FillAnswer, FillField, FillRequest, FrameFacts, GenerateAnswer,
-    GenerateRequest, GenerateSave, ItemSummary, LinkCodeRequest, OtpAnswer, OtpRequest, Protection, QueryAnswer, QueryPurpose, QueryRequest, Refusal,
-    SaveAction, SaveAdvice, SaveRequest, SearchRequest, SiteMatchingRequest, SiteRuleKind, SiteRuleRequest, StatusAnswer, Trigger, UpdateRequest,
+    GenerateRequest, GenerateSave, ItemSummary, LinkCodeRequest, LinkOffer, LinkScannedRequest, MAX_SCAN_BYTES, MAX_SCAN_SIDE, OtpAnswer, OtpRequest,
+    Protection, QueryAnswer, QueryPurpose, QueryRequest, Refusal, SaveAction, SaveAdvice, SaveRequest, ScanRequest, ScannedAnswer, ScannedCodeRequest,
+    SearchRequest, SiteMatchingRequest, SiteRuleKind, SiteRuleRequest, StatusAnswer, Trigger, UpdateRequest,
 };
+use serde::Serialize;
+use serde::ser::SerializeMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -29,8 +32,8 @@ fn vectors() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("vectors")
 }
 
-/// Compare `value` with the file, or write it when updating.
-fn check(name: &str, value: &Value) {
+/// Compare `value`, written as JSON, with the file, or write it when updating.
+fn check(name: &str, value: &impl Serialize) {
     let path = vectors().join(name);
     let text = serde_json::to_string_pretty(value).unwrap() + "\n";
     if std::env::var_os(UPDATE).is_some() {
@@ -50,6 +53,28 @@ fn facts() -> FrameFacts {
         frame_url: "https://accounts.example.com/login".into(),
         top_url: "https://www.example.com/".into(),
         frame_chain: vec!["https://www.example.com/frame".into()],
+    }
+}
+
+/// The tab's page itself, as a scan names it: no ancestors, so no `frame_chain`.
+fn page() -> FrameFacts {
+    FrameFacts { frame_url: "https://www.example.com/settings/2fa".into(), top_url: "https://www.example.com/settings/2fa".into(), frame_chain: Vec::new() }
+}
+
+/// What a scan answered: a new TOTP account with a login to link it to.
+fn scanned() -> ScannedAnswer {
+    ScannedAnswer {
+        entry_id: id(4),
+        issuer: "Example".into(),
+        account: "alice@example.com".into(),
+        added: true,
+        code: "123456".into(),
+        valid_from_ms: Some(1_790_000_010_000),
+        valid_until_ms: Some(1_790_000_040_000),
+        copied: true,
+        fill: true,
+        link: Some(LinkOffer { item_id: id(1), title: "Example".into(), username: "alice".into() }),
+        until_ms: 1_790_000_315_000,
     }
 }
 
@@ -138,7 +163,45 @@ fn requests() -> Vec<(&'static str, Request)> {
         ("search", r(12, Op::Search(SearchRequest { text: "exam".into(), top_url: "https://www.example.com/".into() }))),
         ("delete", r(16, Op::Delete(DeleteRequest { item_id: id(1), facts: facts() }))),
         ("link_code", r(18, Op::LinkCode(LinkCodeRequest { item_id: id(1), facts: facts() }))),
+        ("scan_qr", r(20, Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()) }))),
+        ("scanned_code", r(21, Op::ScannedCode(ScannedCodeRequest { entry_id: id(4), facts: facts(), copy: false }))),
+        ("link_scanned", r(23, Op::LinkScanned(LinkScannedRequest { entry_id: id(4), item_id: id(1), facts: page() }))),
     ]
+}
+
+/// A JSON object whose keys keep the order they were put in: serde_json's own map sorts them, the
+/// wire does not.
+struct Ordered<T>(Vec<(&'static str, T)>);
+
+impl<T: Serialize> Serialize for Ordered<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in &self.0 {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
+    }
+}
+
+/// What a scan's capture may be: bytes once decoded from its base64, pixels a side.
+#[derive(Serialize)]
+struct Limits {
+    scan_bytes: usize,
+    scan_side: u32,
+}
+
+/// protocol.json: every message as these types write it, its fields in their order on the wire.
+#[derive(Serialize)]
+struct Fixtures {
+    envelopes: Ordered<Envelope>,
+    client_plain: Ordered<ClientPlain>,
+    app_plain: Ordered<AppPlain>,
+    requests: Ordered<Request>,
+    responses: Ordered<Outgoing>,
+    pushes: Ordered<Outgoing>,
+    refusals: Vec<Refusal>,
+    policy_default: BrowserPolicy,
+    limits: Limits,
 }
 
 #[test]
@@ -146,8 +209,8 @@ fn protocol_messages() {
     let envelope = |t, bytes: &[u8]| Envelope::new(t, bytes);
     let mut session = envelope(Kind::Hs, b"handshake");
     session.p = Some(id(9));
-    let ok = |req, answer| to(Outgoing::Response(Response::of(req, Ok(answer))));
-    let refusals: Vec<Value> = [
+    let ok = |req, answer| Outgoing::Response(Response::of(req, Ok(answer)));
+    let refusals = vec![
         Refusal::Unavailable,
         Refusal::Locked,
         Refusal::NotPaired,
@@ -164,103 +227,214 @@ fn protocol_messages() {
         Refusal::Expired,
         Refusal::RateLimited,
         Refusal::NotFound,
-    ]
-    .into_iter()
-    .map(to)
-    .collect();
-    let mut request_map = serde_json::Map::new();
-    for (name, request) in requests() {
+        Refusal::NoAccount,
+        Refusal::SeveralAccounts,
+    ];
+    let requests = requests();
+    for (name, request) in &requests {
         // Every example reads back as the request it is.
-        let value = to(&request);
-        assert_eq!(serde_json::from_value::<Request>(value.clone()).unwrap(), request, "{name}");
-        request_map.insert(name.into(), value);
+        assert_eq!(&serde_json::from_value::<Request>(to(request)).unwrap(), request, "{name}");
     }
-    let fixtures = json!({
-        "envelopes": {
-            "hello": to(envelope(Kind::Hello, br#"{"op":"unlock_request"}"#)),
-            "handshake": to(envelope(Kind::Hs, b"handshake")),
-            "session_handshake": to(session),
-            "message": to(envelope(Kind::Msg, b"sealed")),
-        },
-        "client_plain": {
-            "hello": to(ClientPlain::Hello { proto_min: 1, proto_max: 1, client: client() }),
-            "unlock_request": to(ClientPlain::UnlockRequest),
+    let fixtures = Fixtures {
+        envelopes: Ordered(vec![
+            ("hello", envelope(Kind::Hello, br#"{"op":"unlock_request"}"#)),
+            ("handshake", envelope(Kind::Hs, b"handshake")),
+            ("session_handshake", session),
+            ("message", envelope(Kind::Msg, b"sealed")),
+        ]),
+        client_plain: Ordered(vec![
+            ("hello", ClientPlain::Hello { proto_min: 1, proto_max: 1, client: client() }),
+            ("unlock_request", ClientPlain::UnlockRequest),
             // The host's alone: the app never gets them.
-            "start_app": to(ClientPlain::StartApp { show: false }),
-            "start_app_show": to(ClientPlain::StartApp { show: true }),
-        },
-        "app_plain": {
-            "hello": to(AppPlain::Hello { proto_min: 1, proto_max: 1, proto: Some(1), app_version: "0.10.0".into(), state: AppState::Unlocked }),
-            "hello_incompatible": to(AppPlain::Hello { proto_min: 1, proto_max: 1, proto: None, app_version: "0.10.0".into(), state: AppState::Locked }),
-            "state": to(AppPlain::State { state: AppState::Locked }),
-            "state_no_vault": to(AppPlain::State { state: AppState::NoVault }),
+            ("start_app", ClientPlain::StartApp { show: false }),
+            ("start_app_show", ClientPlain::StartApp { show: true }),
+        ]),
+        app_plain: Ordered(vec![
+            ("hello", AppPlain::Hello { proto_min: 1, proto_max: 1, proto: Some(1), app_version: "0.10.0".into(), state: AppState::Unlocked }),
+            ("hello_incompatible", AppPlain::Hello { proto_min: 1, proto_max: 1, proto: None, app_version: "0.10.0".into(), state: AppState::Locked }),
+            ("state", AppPlain::State { state: AppState::Locked }),
+            ("state_no_vault", AppPlain::State { state: AppState::NoVault }),
             // The host's own, when no app is there to answer.
-            "state_not_running": to(AppPlain::State { state: AppState::NotRunning }),
-            "unlock": to(AppPlain::Unlock { accepted: true }),
-            "error": to(AppPlain::Error { error: "not_paired".into() }),
-        },
-        "requests": request_map,
-        "responses": {
-            "status": ok(1, Answer::Status(StatusAnswer { pairing: id(9), app_version: "0.10.0".into(), policy: BrowserPolicy::default(), items: 12, paused: false })),
-            "query": ok(2, Answer::Query(QueryAnswer {
-                site: "example.com".into(),
-                level: Some(lockra_autofill_level()),
-                items: vec![summary()],
-                never_fill: false,
-                never_save: false,
-                cross_origin: false,
-                host_matching: true,
-                policy: BrowserPolicy::default(),
-                save: None,
-            })),
-            "query_save": ok(3, Answer::Query(QueryAnswer {
-                site: "example.com".into(),
-                level: None,
-                items: Vec::new(),
-                never_fill: false,
-                never_save: false,
-                cross_origin: true,
-                host_matching: false,
-                policy: BrowserPolicy::default(),
-                save: Some(SaveAdvice { action: SaveAction::Update, item_id: Some(id(1)) }),
-            })),
-            "query_add_username": ok(3, Answer::Query(QueryAnswer {
-                site: "example.com".into(),
-                level: Some(lockra_autofill_level()),
-                items: vec![summary()],
-                never_fill: false,
-                never_save: false,
-                cross_origin: false,
-                host_matching: false,
-                policy: BrowserPolicy::default(),
-                save: Some(SaveAdvice { action: SaveAction::AddUsername, item_id: Some(id(1)) }),
-            })),
-            "fill": ok(4, Answer::Fill(FillAnswer {
-                item_id: id(1),
-                username: "alice".into(),
-                password: Zeroizing::new("s3cret".into()),
-                fields: vec![FillField { page_field: "pin".into(), value: Zeroizing::new("4242".into()) }],
-                otp: Some("123456".into()),
-                submit: false,
-            })),
-            "otp": ok(6, Answer::Otp(OtpAnswer { code: "654321".into(), copied: true, submit: true })),
-            "saved": ok(8, Answer::Saved { item_id: id(2) }),
-            "generated": ok(10, Answer::Generated(GenerateAnswer { password: Zeroizing::new("q7vx2mz9kd4w8p1r6t3y".into()), username: "alice".into(), item_id: Some(id(3)) })),
-            "found": ok(12, Answer::Found { items: vec![summary()] }),
-            "done": ok(9, Answer::Done {}),
-            "refused": to(Outgoing::Response(Response::of(5, Err(Refusal::HttpDowngrade)))),
-        },
-        "pushes": {
-            "pair_pending": to(Outgoing::Push(Push::PairPending { expires_in_ms: 120_000 })),
-            "paired": to(Outgoing::Push(Push::Paired { pairing: id(9) })),
-            "pair_failed": to(Outgoing::Push(Push::PairFailed { reason: Refusal::Expired })),
-            "ready": to(Outgoing::Push(Push::Ready { pairing: id(9) })),
-            "revoked": to(Outgoing::Push(Push::Revoked)),
-        },
-        "refusals": refusals,
-        "policy_default": to(BrowserPolicy::default()),
-    });
+            ("state_not_running", AppPlain::State { state: AppState::NotRunning }),
+            ("unlock", AppPlain::Unlock { accepted: true }),
+            ("error", AppPlain::Error { error: "not_paired".into() }),
+        ]),
+        requests: Ordered(requests),
+        responses: Ordered(vec![
+            (
+                "status",
+                ok(
+                    1,
+                    Answer::Status(StatusAnswer {
+                        pairing: id(9),
+                        app_version: "0.10.0".into(),
+                        policy: BrowserPolicy::default(),
+                        items: 12,
+                        paused: false,
+                        scan_qr: true,
+                    }),
+                ),
+            ),
+            (
+                "query",
+                ok(
+                    2,
+                    Answer::Query(QueryAnswer {
+                        site: "example.com".into(),
+                        level: Some(lockra_autofill_level()),
+                        items: vec![summary()],
+                        never_fill: false,
+                        never_save: false,
+                        cross_origin: false,
+                        host_matching: true,
+                        policy: BrowserPolicy::default(),
+                        save: None,
+                    }),
+                ),
+            ),
+            (
+                "query_save",
+                ok(
+                    3,
+                    Answer::Query(QueryAnswer {
+                        site: "example.com".into(),
+                        level: None,
+                        items: Vec::new(),
+                        never_fill: false,
+                        never_save: false,
+                        cross_origin: true,
+                        host_matching: false,
+                        policy: BrowserPolicy::default(),
+                        save: Some(SaveAdvice { action: SaveAction::Update, item_id: Some(id(1)) }),
+                    }),
+                ),
+            ),
+            (
+                "query_add_username",
+                ok(
+                    3,
+                    Answer::Query(QueryAnswer {
+                        site: "example.com".into(),
+                        level: Some(lockra_autofill_level()),
+                        items: vec![summary()],
+                        never_fill: false,
+                        never_save: false,
+                        cross_origin: false,
+                        host_matching: false,
+                        policy: BrowserPolicy::default(),
+                        save: Some(SaveAdvice { action: SaveAction::AddUsername, item_id: Some(id(1)) }),
+                    }),
+                ),
+            ),
+            (
+                "fill",
+                ok(
+                    4,
+                    Answer::Fill(FillAnswer {
+                        item_id: id(1),
+                        username: "alice".into(),
+                        password: Zeroizing::new("s3cret".into()),
+                        fields: vec![FillField { page_field: "pin".into(), value: Zeroizing::new("4242".into()) }],
+                        otp: Some("123456".into()),
+                        submit: false,
+                    }),
+                ),
+            ),
+            ("otp", ok(6, Answer::Otp(OtpAnswer { code: "654321".into(), copied: true, submit: true }))),
+            ("scanned", ok(20, Answer::Scanned(scanned()))),
+            // An account Lockra had already, HOTP (no time step), its code for a frame it may not
+            // fill, nothing to link.
+            (
+                "scanned_hotp",
+                ok(
+                    21,
+                    Answer::Scanned(ScannedAnswer {
+                        added: false,
+                        code: "755224".into(),
+                        valid_from_ms: None,
+                        valid_until_ms: None,
+                        copied: false,
+                        fill: false,
+                        link: None,
+                        ..scanned()
+                    }),
+                ),
+            ),
+            ("saved", ok(8, Answer::Saved { item_id: id(2) })),
+            (
+                "generated",
+                ok(
+                    10,
+                    Answer::Generated(GenerateAnswer {
+                        password: Zeroizing::new("q7vx2mz9kd4w8p1r6t3y".into()),
+                        username: "alice".into(),
+                        item_id: Some(id(3)),
+                    }),
+                ),
+            ),
+            ("found", ok(12, Answer::Found { items: vec![summary()] })),
+            ("done", ok(9, Answer::Done {})),
+            ("refused", Outgoing::Response(Response::of(5, Err(Refusal::HttpDowngrade)))),
+        ]),
+        pushes: Ordered(vec![
+            ("pair_pending", Outgoing::Push(Push::PairPending { expires_in_ms: 120_000 })),
+            ("paired", Outgoing::Push(Push::Paired { pairing: id(9) })),
+            ("pair_failed", Outgoing::Push(Push::PairFailed { reason: Refusal::Expired })),
+            ("ready", Outgoing::Push(Push::Ready { pairing: id(9) })),
+            ("revoked", Outgoing::Push(Push::Revoked)),
+        ]),
+        refusals,
+        policy_default: BrowserPolicy::default(),
+        limits: Limits { scan_bytes: MAX_SCAN_BYTES, scan_side: MAX_SCAN_SIDE },
+    };
     check("protocol.json", &fixtures);
+}
+
+#[test]
+fn answers_read_back_as_what_they_answer() {
+    // Untagged, a scan's answer is tried before `otp`'s, whose `code` and `copied` it has too.
+    let scan = Answer::Scanned(scanned());
+    assert_eq!(serde_json::from_value::<Answer>(to(&scan)).unwrap(), scan);
+    let otp = Answer::Otp(OtpAnswer { code: "654321".into(), copied: true, submit: true });
+    assert_eq!(serde_json::from_value::<Answer>(to(&otp)).unwrap(), otp);
+    // Every field of a scan's answer is written, the empty ones as null.
+    let hotp = to(ScannedAnswer { valid_from_ms: None, valid_until_ms: None, link: None, ..scanned() });
+    let mut keys: Vec<&str> = hotp.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    let mut expected = vec!["entry_id", "issuer", "account", "added", "code", "valid_from_ms", "valid_until_ms", "copied", "fill", "link", "until_ms"];
+    expected.sort_unstable();
+    assert_eq!(keys, expected);
+    assert!(hotp["valid_from_ms"].is_null() && hotp["valid_until_ms"].is_null() && hotp["link"].is_null());
+    // On the wire the fields go in their order, as the extension reads them.
+    let wire = serde_json::to_string(&scanned()).unwrap();
+    let at = |key: &str| wire.find(&format!("\"{key}\":")).unwrap();
+    let order = ["entry_id", "issuer", "account", "added", "code", "valid_from_ms", "valid_until_ms", "copied", "fill", "link", "until_ms"];
+    assert!(order.windows(2).all(|pair| at(pair[0]) < at(pair[1])), "{wire}");
+    // A status of a Lockra before scans: still a status, which does not scan.
+    let mut older = to(StatusAnswer { pairing: id(9), app_version: "0.16.5".into(), policy: BrowserPolicy::default(), items: 1, paused: false, scan_qr: true });
+    older.as_object_mut().unwrap().remove("scan_qr");
+    assert!(matches!(serde_json::from_value::<Answer>(older).unwrap(), Answer::Status(StatusAnswer { scan_qr: false, .. })));
+}
+
+#[test]
+fn a_scan_s_request_names_the_page_then_the_capture() {
+    let request = Request { req: 7, op: Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()) }) };
+    assert_eq!(
+        serde_json::to_string(&request).unwrap(),
+        r#"{"req":7,"op":"scan_qr","frame_url":"https://www.example.com/settings/2fa","top_url":"https://www.example.com/settings/2fa","image":"iVBORw0KGgo="}"#
+    );
+    let code = Request { req: 8, op: Op::ScannedCode(ScannedCodeRequest { entry_id: id(4), facts: facts(), copy: false }) };
+    assert_eq!(
+        serde_json::to_string(&code).unwrap(),
+        r#"{"req":8,"op":"scanned_code","entry_id":"5c0fe1a2-0b3c-4d5e-8f60-000000000004","frame_url":"https://accounts.example.com/login","top_url":"https://www.example.com/","frame_chain":["https://www.example.com/frame"],"copy":false}"#
+    );
+    let link = Request { req: 9, op: Op::LinkScanned(LinkScannedRequest { entry_id: id(4), item_id: id(1), facts: page() }) };
+    assert_eq!(
+        serde_json::to_string(&link).unwrap(),
+        r#"{"req":9,"op":"link_scanned","entry_id":"5c0fe1a2-0b3c-4d5e-8f60-000000000004","item_id":"5c0fe1a2-0b3c-4d5e-8f60-000000000001","frame_url":"https://www.example.com/settings/2fa","top_url":"https://www.example.com/settings/2fa"}"#
+    );
+    // The capture never shows in a debug print.
+    assert!(!format!("{request:?}").contains("iVBORw0KGgo="));
 }
 
 fn lockra_autofill_level() -> lockra_core::MatchLevel {

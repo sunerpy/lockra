@@ -21,7 +21,14 @@
     "page": "options.html",
     "open_in_tab": true
   },
-  "permissions": ["nativeMessaging", "activeTab", "scripting", "storage", "webNavigation"],
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "scripting",
+    "storage",
+    "webNavigation",
+    "contextMenus"
+  ],
   "optional_permissions": ["privacy"],
   "optional_host_permissions": ["<all_urls>"],
   "commands": {
@@ -38,6 +45,9 @@
         "mac": "Alt+Shift+L"
       },
       "description": "__MSG_commandMenu__"
+    },
+    "scan-qr": {
+      "description": "__MSG_commandScan__"
     },
     "_execute_action": {
       "suggested_key": {

@@ -10,7 +10,8 @@ fn clipboard_qr(h: &Harness, data: &str) {
     h.clipboard.put_image(ClipboardImage { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() });
 }
 
-fn google(accounts: &[(&str, &str)]) -> String {
+/// A Google Authenticator export code's text for `accounts` (issuer, secret), all of user `me`.
+pub(super) fn google(accounts: &[(&str, &str)]) -> String {
     let accounts: Vec<lockra_otp::OtpAuth> = accounts.iter().map(|(issuer, secret)| uri::parse(&otpauth(issuer, "me", secret)).unwrap()).collect();
     let refs: Vec<&lockra_otp::OtpAuth> = accounts.iter().collect();
     let codes = lockra_transfer::google::encode(&refs).unwrap();

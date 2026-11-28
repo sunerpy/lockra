@@ -149,6 +149,9 @@ field); **Copy code** puts it on the clipboard. This is for the pages where the 
 by itself: a sign-in whose first steps you typed, or a code field Lockra does not recognise. The
 login's ⋯ menu also has **Delete…** ([Deleting a login](#deleting-a-login)).
 
+<StatusTag status="building" /> **Scan this page's QR code** adds the account of the QR code the
+page shows to Lockra ([Adding the QR code on a page](#adding-the-qr-code-on-a-page)).
+
 ### With the shortcut
 
 Click into the sign-in form and press `Ctrl Shift L` (`⌘ Shift L` on macOS): the first login for the
@@ -307,6 +310,46 @@ password field. It then works as the code fields above: the code goes in once th
 password was filled, and **Fill the code** in the popup fills it too. What such a form sends is a
 code, so Lockra offers no save or update for it.
 
+## Adding the QR code on a page
+
+<StatusTag status="building" />
+
+When a site turns on two-step sign-in, it shows a QR code for your authenticator. The extension
+adds that account to Lockra without a screenshot of your own: right-click the QR code, or the page,
+and choose **Add the QR code's account to Lockra**, or click **Scan this page's QR code** in the
+popup. The browser's shortcut settings can give **Scan this page's QR code** a key as well; it has
+none by default.
+
+The extension captures the part of the tab you see and hands the picture to Lockra over its
+encrypted connection; Lockra reads the QR code in it. A card then shows at the top right of the
+page, or in the popup when you scanned from there:
+
+- **Added to Lockra**, or **Already in Lockra** when the account was there before: the same account
+  is never added twice.
+- The account's current code, with a ring of the seconds it has left. A counter-based code has no
+  ring.
+- **Copy code** puts the code on the clipboard, cleared after the time set in **Settings ›
+  Security › Clear clipboard**. With **Copy codes** on
+  ([What the extension may do](#what-the-extension-may-do)), the code is copied as the account is
+  added.
+- **Fill the code** puts the code into the page's code field, where the site asks for it to finish
+  the setup. When Lockra finds no code field, the card says so: paste the code.
+- When the site has exactly one login without a linked code, the card offers to link the account
+  to it, the button naming the login: from then on, Lockra fills that account's code when you sign
+  in.
+
+The card gets the account's code from Lockra for five minutes after the scan, and on the same site
+only; after that, or on another site, scan again. Lockra must be unlocked and the extension paired.
+
+One account at a time: when the window shows QR codes of several accounts, or one QR code holds
+several (an export of Google Authenticator), Lockra adds none and says so; import them on the codes
+page in Lockra instead. When the QR code is too small in the picture, or the picture too large,
+zoom the page or make the browser window smaller, and scan again.
+
+Lockra decodes the picture in memory: neither the extension nor Lockra keeps it, and it is never
+written to a log. A page can show any QR code it likes, so add an account only from a site where
+you are setting up two-step sign-in yourself.
+
 ## Saving and updating passwords
 
 With site access, the extension notices a form you submit:
@@ -389,6 +432,10 @@ forms, the code on the next page and, if you turn it on, filling as pages load.
 
 The browser's own extension settings, or **Remove access** on the extension's settings page, take
 it back. **Settings › Browser** in Lockra notes a paired extension that has no site access.
+
+<StatusTag status="building" /> [Adding the QR code on a page](#adding-the-qr-code-on-a-page) needs
+no site access: the browser lets the extension capture the tab when you start the scan from the
+right-click menu, the popup or its shortcut.
 
 ## The browser's own password manager
 
@@ -526,6 +573,8 @@ that match their own way, by **Full host** or by **Domain**
 **Recent activity** lists what the extensions did and what Lockra refused: pairings, fills, codes,
 copies, saves and updates, with the time, the browser and the site. It is kept in memory only, at
 most 100 entries, and cleared as Lockra locks; **Clear** empties it.
+<StatusTag status="building" /> It also lists the accounts added from a page's QR code, and the
+logins they were linked to.
 
 An extension that asks too often is paused: more than 10 passwords or codes in a minute, more than
 120 requests in a minute, or the passwords of more than 20 sites in ten minutes. While paused it
@@ -562,6 +611,9 @@ window otherwise.
   into a field, in your browser profile; while you use
   it, the site's logins as it last listed them (titles and user names, no password), in the
   browser's memory until Lockra locks.
+- **A scanned account's code.** <StatusTag status="building" /> After you scan a page's QR code,
+  the extension gets that account's code for five minutes, on that site only, to show it and fill it
+  in; it gets no other account's code this way. The picture of the tab goes to Lockra alone.
 - **No network.** It talks only to Lockra on the same computer, through the browser's native
   messaging, encrypted end to end; it sends nothing anywhere else and collects nothing.
 - **The page cannot pretend.** Lockra checks the addresses the browser reports for the page and for

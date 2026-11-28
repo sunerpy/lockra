@@ -22,12 +22,23 @@ its prompt are left to the unit tests and to the matrix below. Each browser goes
 - a page with two thousand fields;
 - a sign-up form: the generated password follows `passwordrules` and is saved in Lockra;
 - the save prompt and the update prompt change the app's logins;
+- a page's QR code (`site/qr.html`, a made-up account; `site/qr.svg` is Lockra's own encoding of
+  it): the scan command (a real X key) adds the account to the app, the card at the top right
+  shows its code (read inside the card's frame, whose closed shadow root WebDriver opens), and the
+  card's **Fill the code**, clicked for real, fills the page's code field; scanned again, the card
+  says the account is in Lockra already and the app's accounts stay as they were;
 - locking the app locks the extension.
 
 Chrome leaves the fill command without its suggested key (Ctrl+Shift+L) when the extension is
 loaded from the command line: `commands.getAll` reports an empty shortcut, while the action's own
 key is assigned. The smoke test sets the key the way `chrome://extensions/shortcuts` does. Whether
 Chrome assigns it on a store install is a row of the matrix below.
+
+The scan command has no key at all (the user sets one): the smoke test gives it Alt+Shift+Q, in
+Chrome the way it sets the fill command's and in Firefox as the manifest's suggested key of its
+copy. WebDriver reaches neither the browser's right-click menu nor a popup over the tab (the test
+opens the popup as a tab of its own, which would capture itself): the menu's item and the popup's
+button are rows of the matrix below.
 
 ## Manual matrix before a release
 
@@ -47,6 +58,7 @@ In every row:
 5. Lockra not running: the popup's 启动 Lockra starts it, in the tray while it runs in the background.
 6. The AppImage: the manifest points at the AppImage itself, which mounts again for every connection. Record how long a connection takes.
 7. A password the browser keeps for the test site: a click into the field opens the browser's list under it and Lockra's menu above it. In Firefox, after 让 Lockra 接管浏览器的密码功能, Firefox fills and lists nothing and the menu opens under the field; with 避开浏览器自己的密码列表 off, the menu opens under the field in every browser.
+8. A page's QR code, without site access (the extension as users install it: the store's, or loaded from Lockra's folder, never the smoke test's copy, which asks for `<all_urls>`): the right-click menu's 用 Lockra 添加二维码里的账号 on the QR code and on the page, and the popup's 扫描本页二维码. Each time the account is added once (已在 Lockra 中 the next time), the card shows its code with the ring, 填入验证码 fills the site's code field, the link button shows for a site with one login without a code, and Settings › 浏览器 › 最近活动 lists the added account. With Lockra locked, the menu's item opens the popup.
 
 ## Results
 

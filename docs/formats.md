@@ -327,6 +327,12 @@ the clipboard (an image's QR codes, else text with an `otpauth` link) and the de
 the vault can take is added at once and its id answered; none is `import_empty` (`clipboard_empty`
 for an empty clipboard), several are `several_accounts`, to go through the import instead.
 
+From 0.17 the browser extension's scan (§10, `scan_qr`) is a third source: the browser's capture of
+the tab's visible part, PNG or JPEG of at most 360 KiB, decoded in memory the same way but held to
+4096 pixels a side (a larger side, as the image's header says, is not decoded: `invalid`). It adds
+exactly one account as the other two do (`no_account` for none, `several_accounts` for more), and
+answers the one the vault has already (the same secret and code parameters) instead of refusing it.
+
 ## 9. Sync
 
 A sync space lives under the prefix the user chose on their storage (an S3-compatible bucket or a
@@ -531,7 +537,10 @@ id>"` on the first message of a session's handshake. `hello` carries a plain JSO
 - **Messages over a channel** are JSON of at most 512 KiB in at most eight Noise messages of at most
   65 535 bytes (eight full fragments carry 524 144 bytes). Each fragment's plaintext begins with a
   flag byte, 1 when more follow, 0 on the last; a ninth fragment, a longer message or another flag
-  ends the connection.
+  ends the connection. The largest request, a scan's (`scan_qr`), fits: its capture is at most
+  360 KiB (491 520 characters of base64) beside two addresses of at most 8192 characters, which
+  `crates/lockra-browser/src/protocol.rs` checks as it compiles; the extension answers a request
+  that would not fit with `too_long` itself and sends nothing.
 - **Requests** are `{"req": <n>, "op": "<op>", …}`; their answers repeat the number:
   `{"req", "ok": true, "result"}` or `{"req", "ok": false, "error": "<refusal>"}`. The ops are
   `status`, `query` (the logins of the best match for a frame, without secrets, and
@@ -572,22 +581,55 @@ id>"` on the first message of a session's handshake. `hello` carries a plain JSO
   the code in Lockra: the app tells its interface `browser_link_code_requested` (the login's id and
   title, the browser), comes up as for a pairing or a confirmation, and shows the login on the
   passwords page with its code picker open, never over an open dialog, where only the notice
-  shows). Each names
+  shows), and from 0.17 `scan_qr`, `scanned_code` and `link_scanned` (below). Each names
   its frame with `frame_url`,
   `top_url` and `frame_chain` (the ancestors, nearest first), which the extension's background
   script takes from the browser, never from the page. A request this version cannot read gets
   `invalid` when its number can be read. `fill`, `copy` and `delete` may wait for the user (a login
-  of the `confirm` level; a frame of another site under the `ask` rule), and other requests are
-  answered meanwhile.
+  of the `confirm` level; a frame of another site under the `ask` rule), `scan_qr` answers once its
+  image is read, and other requests are answered meanwhile.
+- **Scans** (from 0.17; `status` then says `"scan_qr": true`, absent from an older Lockra: false,
+  and the extension offers no scan but asks for an update). `scan_qr` carries the tab's page
+  (`frame_url` and `top_url` of its top frame, no `frame_chain`) and `image`: the browser's capture
+  of the tab's visible part, taken at the user's click (the menu item, the command, the popup's
+  button), PNG or JPEG in base64, at most 360 KiB once decoded and 4096 pixels a side
+  (`limits` in the vectors). It counts with the fills before the image is read; the app reads it
+  in memory (§8) and adds the one account it shows, as a link's (`uri`, or `google` for an export
+  code), or answers the one the vault has already (the same secret and code parameters), without
+  restarting the idle timer. Its answer, and `scanned_code`'s, is `{"entry_id", "issuer",
+"account", "added", "code", "valid_from_ms", "valid_until_ms", "copied", "fill", "link",
+"until_ms"}` in that order, every field always there: `added` false for an account the vault
+  had; the code's time step, from `valid_from_ms` until `valid_until_ms` (the account's period:
+  60 seconds for a 60-second account), both `null` for an HOTP account; `copied`
+  as the policy's `copy_otp` says for a scan (the app writes the clipboard and clears it as a
+  code's); `fill`, whether the code may go into the frame the request names; `link`,
+  `{"item_id", "title", "username"}` of the one login offered for the frame, at no downgrade to
+  `http`, that has no code linked, else `null` (always in a frame of another site); and
+  `until_ms`, five minutes after the scan. Until then the same session may, on a page of the
+  scan's site (the page's, `top_url`'s, not the frame's), ask for that account's code again with
+  `scanned_code` (`entry_id`, the frame, `copy`: on the clipboard too, written by the app;
+  counted with the fills with `copy`, as a query without: the card asks for each next code, at
+  most every five seconds and only while it is seen) and link it with `link_scanned` (`entry_id` and `item_id`, a login
+  offered for the frame that has no code yet, else `no_match` or `invalid`; only in the page or a
+  frame of its own site, counted as a query, the change synced as one made in Lockra), answered
+  `{}`. Another session, another site, an account it did not scan or a scan more than five minutes
+  old gets `no_match`, an account deleted meanwhile `not_found`; scanning the account again starts
+  the five minutes over. A scan in a frame, or an image that is not base64, is empty, too large or
+  unreadable gets `invalid`; one that holds no account the vault can take `no_account`, several
+  `several_accounts`.
 - **Refusals**: `unavailable`, `locked`, `not_paired`, `paused`, `busy`, `invalid`, `never_fill`,
   `never_save`, `no_match`, `cross_origin`, `http_downgrade`, `protected`, `denied`, `expired`,
-  `rate_limited`, `not_found`.
+  `rate_limited`, `not_found`, and from 0.17 `no_account` and `several_accounts` (a scan's).
 - **Pushes** besides the pairing ones: `revoked` when the user removes the pairing (the session
   ends). As the vault locks, every session ends and the connection hears `{"op": "state",
 "state": "locked"}`.
 - **The policy** (`local.browser.policy`, never in `settings.json`): `fill_otp` and `copy_otp`
   (on), `auto_submit`, `confirm_fill`, `on_page_load`, `match_port`, `match_host` (off) and
   `cross_origin_frames` (`never` or `ask`; a value of a later version reads as `never`).
+  `fill_otp` also says whether a scanned account's code may be filled (a scan's and
+  `scanned_code`'s `fill`, which is false as well on a never-fill site and in a frame of another
+  site), and `copy_otp` whether a scan copies the code it answers; the card's own copy
+  (`scanned_code` with `copy`) is the user's request and copies either way.
   `match_port` makes the domain rule compare the port as well (the scheme's default port is none).
   `match_host` makes it ask for the page's host and port, as the host rule does and at the host
   rule's level, the equivalent domains counting for nothing; a `match_host` or `match_domain` site
@@ -659,11 +701,12 @@ Mozilla}\NativeMessagingHosts\dev.lockra.browser` (Brave reads Chrome's). Writte
   a note, each with `runtime.reload()`, unless the background says it waits to take the folder's
   copy (`update: "waiting"`, once the pages close). The id never leaves the browser.
 
-`crates/lockra-browser/tests/vectors/` holds every message as these types write it
-(`protocol.json`) and both handshakes with fixed keys, their hashes, the code and channel messages
-as snow makes them (`noise.json`): the extension's implementation is checked against them, and they
-are compared byte for byte (`UPDATE_BROWSER_FIXTURES=1 cargo test -p lockra-browser --test protocol`
-after a deliberate change).
+`crates/lockra-browser/tests/vectors/` holds every message as these types write it, its fields in
+their order on the wire (`protocol.json`, with the scan's `limits`), and both handshakes with fixed
+keys, their hashes, the code and channel messages as snow makes them (`noise.json`): the
+extension's implementation is checked against them, and they are compared byte for byte
+(`UPDATE_BROWSER_FIXTURES=1 cargo test -p lockra-browser --test protocol` after a deliberate
+change).
 
 ## 11. Logins from other apps
 

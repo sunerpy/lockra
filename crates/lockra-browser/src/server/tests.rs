@@ -5,11 +5,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use data_encoding::BASE64;
 use lockra_core::fakes::{FakeBiometrics, FakeClipboard, FakeClock, FakeKeychain, FakeTransport, FakeUpdater};
 use lockra_core::ui::{Features, Notice, Platform};
 use lockra_core::{
-    ClientInfo, Core, CoreConfig, FillRequest, FrameFacts, ItemDraft, KdfCost, Matching, Ports, Protection, QueryRequest, Refusal, SearchRequest, SecretChange,
-    UrlDraft,
+    ClientInfo, Core, CoreConfig, FillRequest, FrameFacts, ItemDraft, KdfCost, LinkScannedRequest, MAX_SCAN_BYTES, MAX_URL_CHARS, Matching, Ports, Protection,
+    QueryRequest, Refusal, ScanRequest, ScannedCodeRequest, SearchRequest, SecretChange, UrlDraft,
 };
 use tokio::io::DuplexStream;
 use tokio::sync::oneshot;
@@ -23,6 +24,9 @@ use crate::protocol::{AppPlain, AppState, ClientPlain, Envelope, Kind, Op, Outgo
 
 const MASTER: &str = "correct horse battery";
 const PASSWORD: &str = "hunter2-for-the-page";
+/// A PNG of the QR code `otpauth://totp/Scan:me?secret=GEZDGNBVGY3TQOJQ&issuer=Scan`, three pixels a
+/// module, in base64: a capture of a page showing it.
+const QR_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAHsAAAB7CAAAAABxrKCjAAAEtElEQVR4Ae3AA6AkWZbG8f937o3IzKdyS2Oubdu2bdu2bdu2bWmMnpZKr54yMyLu+Xa3anqmhztr1a+a/xYAwX8PgOC/B0Dw3wMg+O8BEPz3AAj+ewAE/z0Agv8eAMF/D4DgvwdA8N8DoPIA4vkwzyYwAAIDIJ4PAyCeD3MFQPDfAyD47wFQeU7mOYhnEgDmmQwCg0FgEJhnEhgA8xzEswAE/z0Agv8eAJXnIZ7JPJPAIBAYAAEgAMwzCQCDeTbxTOaBAIL/HgDBfw+AyotGYJ7NIDAIBID5VwEI/nsABP89ACr/GuI5CAyAABAABoF54QCC/x4AwX8PgMrzMM+HQQAYAIF5PsxzM88XQPDfAyD47wFQeU7ihTEIzDMJDAKDwCAwzyZeEIDgvwdA8N8DoPIA5gUSGADz3AwCQGAQGADzQgAE/z0Agv8eADLPJjCI52CeTTyTARDPZp6beA7mgQCC/x4AwX8PgMoDGAQG8UzmmQQGwCCezQAIBIBBYBDPZBDPCyD47wEQ/PcAkHk2gUEAGACBQWAAxHMzCAyAADDPJjAA4pnMFQDBfw+A4L8HQOUBzDMZBIBBYAAEBkBgEAACg8BgAAQGgQEQz2QQzwIQ/PcACP57AFQeQGAABIBBPJPAIDAYxLMJAIF5JvHcDOKBAIL/HgDBfw8AmedPYADEsxkAgUFgEJhnExgEBkBgEM9mrgAI/nsABP89ACoPIJ7NIAAMAsAgMM8mnk1gnoPAIDAAAvMsAMF/D4DgvwdA5XkYAIF5DgLzHMyzGQSAeIEE5gqA4L8HQPDfA6DyAAbxTAZAYDAIDALAIJ5JYBDPh0E8k3guAMF/D4DgvwdA5TkZBAZAYJ5NYAAEBkBgnskACAADIDDPwTwLQPDfAyD47wFQeQCBeSaBQTyTQSAADIDAAAgMgMAACAyAwDybwFwBEPz3AAj+ewDI/AvEM5lnEphnEs9mEBgAgXkmAWAQmCsAgv8eAMF/D4DKcxKYZxMYxDMJDIAAMM/NAAgMgAAwz2SeBSD47wEQ/PcAqDyAwDyTADCIZzMIDAJAYAAEBgFgnkkAmGcTmCsAgv8eAMF/D4DKC2YQAOaZBOaZDIB4NgMgMAgAgwAwCMyzAAT/PQCC/x4AlRfAIDAAAsA8k8AACAyAABDPJJ7NPJNBYK4ACP57AAT/PQBknk1gEM/NPJvAIDAIAPNs4l9grgAI/nsABP89AGT+ZQIDIJ7JAAgM4pkMgAAwzyQwCMwDAQT/PQCC/x4AlQcQz4fBPB8CQGAABALzbAIDIJ5JYK4ACP57AAT/PQAqz8k8BwEgnskACADzHAyAeDbz3MyzAAT/PQCC/x4Alechnsk8m3kmgUEAGACBQWAwAALxHMxzAQj+ewAE/z0AKv8mBvFsAoN4JvNs4pkE5lkAgv8eAMF/D4DKi0wAmOdmEAAGQDyTwGAQCMwDAQT/PQCC/x4AledhnptBABgAgXk+xDMJzLMZxHMBCP57AAT/PQAqz0k8HwLzHMQzCcwzGQTm+ROYZwEI/nsABP89AGT+WwAE/z0Agv8eAMF/D4DgvwdA8N8DIPjvARD89wAI/nsABP89AIL/HgDBfw+AfwTVVvQaUY63rAAAAABJRU5ErkJggg==";
 
 struct App {
     core: Core,
@@ -405,6 +409,37 @@ async fn every_op_goes_through_to_the_core() {
     let delete = lockra_core::DeleteRequest { item_id: id, facts: facts("https://github.com/") };
     assert_eq!(extension.request(Op::Delete(delete)).await.result, Some(Answer::Done {}));
     assert!(!app.core.items_list().unwrap().iter().any(|item| item.id == id));
+    // A QR code on a page: its account added with its code, the code again (copied), the account
+    // linked to the page's one login without a code.
+    let page = "https://scan.example/two-factor";
+    let login =
+        app.core.item_add(ItemDraft { title: "Scan".into(), urls: vec![UrlDraft { url: page.into(), matching: Matching::Domain }], ..github() }).unwrap();
+    let scan = ScanRequest { facts: facts(page), image: Zeroizing::new(QR_PNG.into()) };
+    let scanned = extension.request(Op::ScanQr(scan)).await;
+    let Some(Answer::Scanned(answer)) = scanned.result else { panic!("{scanned:?}") };
+    assert_eq!((answer.issuer.as_str(), answer.added, answer.link.as_ref().map(|l| l.item_id)), ("Scan", true, Some(login)), "{answer:?}");
+    let again = extension.request(Op::ScannedCode(ScannedCodeRequest { entry_id: answer.entry_id, facts: facts(page), copy: true })).await;
+    assert!(matches!(again.result, Some(Answer::Scanned(ref code)) if code.code == answer.code && code.copied), "{again:?}");
+    let link = LinkScannedRequest { entry_id: answer.entry_id, item_id: login, facts: facts(page) };
+    assert_eq!(extension.request(Op::LinkScanned(link)).await.result, Some(Answer::Done {}));
+    assert!(app.core.items_list().unwrap().iter().any(|item| item.id == login && item.totp_entry == Some(answer.entry_id)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_as_large_as_allowed_arrives_whole_and_the_session_goes_on() {
+    let app = app().await;
+    let mut extension = in_session(&app).await;
+    // The largest capture (the QR code, then bytes past the end of its image) and the longest
+    // addresses: one message in all eight fragments.
+    let mut image = BASE64.decode(QR_PNG.as_bytes()).unwrap();
+    image.resize(MAX_SCAN_BYTES, 0);
+    let url = format!("https://scan.example/{}", "a".repeat(MAX_URL_CHARS - "https://scan.example/".len()));
+    let scan = ScanRequest { facts: facts(&url), image: Zeroizing::new(BASE64.encode(&image)) };
+    let message = serde_json::to_vec(&Request { req: 1, op: Op::ScanQr(scan.clone()) }).unwrap();
+    assert_eq!(message.len().div_ceil(crate::noise::FRAGMENT), crate::noise::MAX_FRAGMENTS);
+    let scanned = extension.request(Op::ScanQr(scan)).await;
+    assert!(matches!(scanned.result, Some(Answer::Scanned(ref answer)) if answer.added && answer.issuer == "Scan"), "{scanned:?}");
+    assert!(extension.request(Op::Status).await.ok, "the session goes on");
 }
 
 #[tokio::test(start_paused = true)]

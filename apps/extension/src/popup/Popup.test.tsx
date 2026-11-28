@@ -1,8 +1,8 @@
 // The popup in every state of board 32, on a fake background: what it shows and what it asks for.
 import { extensionTranslator } from "@lockra/shared/i18n/extension";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ItemSummary } from "../protocol/schemas";
-import type { PopupEvent, PopupRequest, PopupState } from "../shared/messages";
+import type { PopupEvent, PopupRequest, PopupState, ScannedView } from "../shared/messages";
 import { TextProvider } from "../shared/text";
 import type { PageClient } from "./client";
 import { Popup } from "./Popup";
@@ -454,5 +454,157 @@ describe("the popup's other states", () => {
     expect(screen.getByText("未设置填充快捷键")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "扩展设置" }));
     expect(client.openOptions).toHaveBeenCalled();
+  });
+});
+
+describe("the popup's QR code scan", () => {
+  const T = 1_760_000_040_000;
+  const ENTRY = "5c0fe1a2-0b3c-4d5e-8f60-000000000004";
+  const SCANNED: ScannedView = {
+    site: "github.com",
+    issuer: "GitHub",
+    account: "octocat@example.com",
+    added: true,
+    code: "123456",
+    validFrom: T,
+    validUntil: T + 60_000,
+    until: T + 300_000,
+    fill: true,
+    link: null,
+  };
+
+  /** The ring's arc: how much of its circle it draws. */
+  function drawn(): number {
+    const arc = screen.getByTestId("scanned-ring").querySelector("circle:last-child");
+    const length = Number(arc?.getAttribute("stroke-dasharray"));
+    return 1 - Number(arc?.getAttribute("stroke-dashoffset")) / length;
+  }
+
+  it("scans the page from its button, says so meanwhile, and shows the account's card above the list", () => {
+    const { sent, push } = setup(state({ scanQr: true, scanned: null }));
+    const scan = screen.getByRole("button", { name: "扫描本页二维码" });
+    fireEvent.click(scan);
+    expect(sent.at(-1)).toEqual({ kind: "scan" });
+    expect(screen.getByRole("button", { name: "正在扫描…" })).toHaveAttribute("aria-busy", "true");
+    push({ kind: "state", state: state({ scanQr: true, scanned: SCANNED }) });
+    push({ kind: "result", action: "scan", itemId: "", outcome: "done" });
+    expect(screen.getByRole("button", { name: "扫描本页二维码" })).not.toHaveAttribute("aria-busy");
+    const card = screen.getByTestId("scanned-card");
+    expect(card).toHaveTextContent("已添加到 Lockra");
+    expect(card).toHaveTextContent("GitHub");
+    expect(card).toHaveTextContent("octocat@example.com");
+    expect(screen.getByTestId("otp-code")).toHaveTextContent("123 456");
+    // Above the site's logins.
+    const row = screen.getAllByTestId("match-row")[0] as HTMLElement;
+    expect(card.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers no scan where the page cannot be filled or Lockra does not scan", () => {
+    setup(state({ scanQr: false }));
+    expect(screen.queryByRole("button", { name: "扫描本页二维码" })).toBeNull();
+    cleanup();
+    // An older background says nothing of it.
+    setup(state());
+    expect(screen.queryByRole("button", { name: "扫描本页二维码" })).toBeNull();
+    cleanup();
+    setup(
+      state({
+        scanQr: true,
+        site: { site: "", items: [], fillable: false, neverFill: false, crossOrigin: false },
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "扫描本页二维码" })).toBeNull();
+  });
+
+  it("shows what is left of a sixty-second code's window, and no ring for a counter-based code", () => {
+    const { push, now } = setup(null);
+    now.t = T + 15_000;
+    push({ kind: "state", state: state({ scanQr: true, scanned: SCANNED }) });
+    // Fifteen seconds of sixty gone: three quarters left.
+    expect(drawn()).toBeCloseTo(0.75);
+    expect(screen.getByTestId("scanned-seconds")).toHaveTextContent("45 秒");
+    push({
+      kind: "state",
+      state: state({
+        scanQr: true,
+        scanned: { ...SCANNED, added: false, validFrom: null, validUntil: null, code: "755224" },
+      }),
+    });
+    expect(screen.getByTestId("scanned-card")).toHaveTextContent("已在 Lockra 中");
+    expect(screen.queryByTestId("scanned-ring")).toBeNull();
+    expect(screen.getByTestId("scanned-card")).toHaveTextContent("基于计数器");
+  });
+
+  it("copies, fills and links from the card, and closes once the code is in", () => {
+    const { sent, push, client } = setup(
+      state({
+        scanQr: true,
+        scanned: { ...SCANNED, link: { title: "GitHub", username: "octocat" } },
+      }),
+    );
+    // The rows' own code buttons stay theirs: the card's come first.
+    fireEvent.click(screen.getAllByRole("button", { name: "复制验证码" })[0] as HTMLElement);
+    expect(sent.at(-1)).toEqual({ kind: "scanned.copy" });
+    fireEvent.click(screen.getByRole("button", { name: "关联到「GitHub」" }));
+    expect(sent.at(-1)).toEqual({ kind: "scanned.link" });
+    fireEvent.click(screen.getAllByRole("button", { name: "填入验证码" })[0] as HTMLElement);
+    expect(sent.at(-1)).toEqual({ kind: "scanned.fill" });
+    push({ kind: "result", action: "fill", itemId: ENTRY, outcome: "done", part: "totp" });
+    expect(client.close).toHaveBeenCalled();
+  });
+
+  it("says what the card's last request did, and why a scan or its card got nothing", () => {
+    const { push } = setup(state({ scanQr: true, scanned: { ...SCANNED, copied: true } }));
+    expect(screen.getByTestId("scanned-card")).toHaveTextContent("已复制，Lockra 会按时清空剪贴板");
+    push({
+      kind: "state",
+      state: state({ scanQr: true, scanned: { ...SCANNED, missing: true } }),
+    });
+    expect(screen.getByTestId("scanned-card")).toHaveTextContent(
+      "没找到验证码框：请先复制验证码，再粘贴到验证码框中。",
+    );
+    push({
+      kind: "state",
+      state: state({ scanQr: true, scanned: { ...SCANNED, linked: "GitHub" } }),
+    });
+    expect(screen.getByTestId("scanned-card")).toHaveTextContent("已关联到「GitHub」");
+    // No field for its fill button where the code may not go in.
+    push({ kind: "state", state: state({ scanQr: true, scanned: { ...SCANNED, fill: false } }) });
+    expect(screen.getAllByRole("button", { name: "填入验证码" })).toHaveLength(2);
+    push({ kind: "result", action: "scan", itemId: "", outcome: "rate_limited" });
+    expect(screen.getByTestId("scan-error")).toHaveTextContent(
+      "请求太频繁，Lockra 暂停了这个扩展。",
+    );
+    push({ kind: "state", state: state({ scanQr: true, scanned: { failed: "no_account" } }) });
+    expect(screen.queryByTestId("scanned-card")).toBeNull();
+    expect(screen.getByTestId("scan-failed")).toHaveTextContent(
+      "窗口中没有找到可以添加的账号二维码。",
+    );
+    push({ kind: "state", state: state({ scanQr: true, scanned: { failed: "navigated" } }) });
+    expect(screen.getByTestId("scan-failed")).toHaveTextContent("截图时页面变了，没有添加账号。");
+  });
+
+  it("says once why a scan from its button got nothing", () => {
+    const { push } = setup(state({ scanQr: true }));
+    fireEvent.click(screen.getByRole("button", { name: "扫描本页二维码" }));
+    // As the background tells it: the tab's scan in the state, then the request's outcome.
+    push({ kind: "state", state: state({ scanQr: true, scanned: { failed: "no_account" } }) });
+    push({ kind: "result", action: "scan", itemId: "", outcome: "no_account" });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByTestId("scan-failed")).toHaveTextContent(
+      "窗口中没有找到可以添加的账号二维码。",
+    );
+  });
+
+  it("words a refusal of the card's buttons as the card's, not as a scan's or a login's", () => {
+    const { push } = setup(state({ scanQr: true, scanned: SCANNED }));
+    fireEvent.click(screen.getAllByRole("button", { name: "填入验证码" })[0] as HTMLElement);
+    push({ kind: "result", action: "scan", itemId: "", outcome: "navigated" });
+    expect(screen.getByTestId("scan-error")).toHaveTextContent("页面已经变了，没有执行这个操作。");
+    fireEvent.click(screen.getAllByRole("button", { name: "复制验证码" })[0] as HTMLElement);
+    push({ kind: "result", action: "scan", itemId: "", outcome: "not_found" });
+    expect(screen.getByTestId("scan-error")).toHaveTextContent(
+      "这个账号已不在 Lockra 中，请重新扫描二维码。",
+    );
   });
 });

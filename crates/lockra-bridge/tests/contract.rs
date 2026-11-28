@@ -607,6 +607,38 @@ fn browser() -> BrowserView {
                 item_id: Some(id(21)),
                 title: Some("Old".into()),
             },
+            // A page's QR code: its account added (the account's name), then linked to the login.
+            ActivityView {
+                at_ms: T0 - 4_000,
+                browser: "chrome".into(),
+                label: "Work".into(),
+                site: "github.com".into(),
+                event: ActivityEvent::CodeLinked,
+                refusal: None,
+                item_id: Some(id(20)),
+                title: Some("GitHub".into()),
+            },
+            ActivityView {
+                at_ms: T0 - 5_000,
+                browser: "chrome".into(),
+                label: "Work".into(),
+                site: "github.com".into(),
+                event: ActivityEvent::CodeAdded,
+                refusal: None,
+                item_id: None,
+                title: Some("GitHub: octocat".into()),
+            },
+            // A refusal of the newest kind: the interface reads every refusal the core has.
+            ActivityView {
+                at_ms: T0 - 6_000,
+                browser: "chrome".into(),
+                label: "Work".into(),
+                site: "github.com".into(),
+                event: ActivityEvent::Refused,
+                refusal: Some(Refusal::SeveralAccounts),
+                item_id: None,
+                title: None,
+            },
         ],
     }
 }

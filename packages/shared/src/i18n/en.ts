@@ -1232,6 +1232,8 @@ export const en: Messages = {
           generated: "Generated a password",
           refused: "Refused: {reason}",
           paused: "Paused: too many requests",
+          code_added: "Added the code of “{title}”",
+          code_linked: "Linked a code to “{title}”",
         },
       },
       backgroundPrompt: {

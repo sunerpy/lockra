@@ -111,6 +111,7 @@ export class FakeApp {
       policy: {},
       items: 3,
       paused: false,
+      scan_qr: true,
     }),
   };
   /** The pairing code the app shows, once the third message came. */

@@ -6,10 +6,21 @@
 use data_encoding::BASE64;
 use lockra_core::{
     ClientInfo, CopyGeneratedRequest, CopyRequest, DeleteRequest, FillAnswer, FillRequest, GenerateAnswer, GenerateRequest, ItemSummary, LinkCodeRequest,
-    OtpAnswer, OtpRequest, QueryAnswer, QueryRequest, Refusal, SaveRequest, SearchRequest, SiteMatchingRequest, SiteRuleRequest, StatusAnswer, UpdateRequest,
+    LinkScannedRequest, MAX_SCAN_BYTES, MAX_URL_CHARS, OtpAnswer, OtpRequest, QueryAnswer, QueryRequest, Refusal, SaveRequest, ScanRequest, ScannedAnswer,
+    ScannedCodeRequest, SearchRequest, SiteMatchingRequest, SiteRuleRequest, StatusAnswer, UpdateRequest,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::noise::{FRAGMENT, MAX_FRAGMENTS};
+
+/// What a `scan_qr` request holds besides its capture and its two addresses, with room to spare:
+/// `{"req":<20 digits>,"op":"scan_qr","frame_url":"","top_url":"","image":""}` is 84 bytes.
+const SCAN_REQUEST_KEYS: usize = 256;
+
+// The largest capture, in base64, goes over the channel with the longest addresses: one message,
+// within its eight fragments (which carry a little less than `MAX_MESSAGE`).
+const _: () = assert!(MAX_SCAN_BYTES.div_ceil(3) * 4 + 2 * MAX_URL_CHARS + SCAN_REQUEST_KEYS <= MAX_FRAGMENTS * FRAGMENT);
 
 /// The envelope's version.
 pub const ENVELOPE_VERSION: u32 = 1;
@@ -185,6 +196,13 @@ pub enum Op {
     /// The save prompt took a one-time code: Lockra comes up on the login with its code picker
     /// open, and the user links an account there.
     LinkCode(LinkCodeRequest),
+    /// The QR code on the tab's page, in a capture of it: its account added (or the one Lockra
+    /// has), with its code.
+    ScanQr(ScanRequest),
+    /// The code of the account a scan answered, again: on its time step's end, to fill or copy.
+    ScannedCode(ScannedCodeRequest),
+    /// Link the account a scan answered to the login offered for the frame without a code.
+    LinkScanned(LinkScannedRequest),
 }
 
 /// What a request gets. Untagged: the extension knows which op it asked; read back (the tests),
@@ -200,6 +218,8 @@ pub enum Answer {
     Fill(FillAnswer),
     /// `generate`.
     Generated(GenerateAnswer),
+    /// `scan_qr` and `scanned_code`; before `otp`, whose `code` and `copied` it has too.
+    Scanned(ScannedAnswer),
     /// `otp`.
     Otp(OtpAnswer),
     /// `search`.
@@ -212,7 +232,7 @@ pub enum Answer {
         /// Its id.
         item_id: Uuid,
     },
-    /// `copy`, `update`, `site_rule`, `site_matching`, `delete`, `link_code`: done.
+    /// `copy`, `update`, `site_rule`, `site_matching`, `delete`, `link_code`, `link_scanned`: done.
     Done {},
 }
 

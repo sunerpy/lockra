@@ -834,6 +834,10 @@ export const REFUSALS = [
   "expired",
   "rate_limited",
   "not_found",
+  /** A scanned image holds no account Lockra can add. */
+  "no_account",
+  /** A scanned image holds more than one account. */
+  "several_accounts",
 ] as const;
 export const refusalSchema = z.enum(REFUSALS);
 export type Refusal = z.infer<typeof refusalSchema>;
@@ -901,6 +905,10 @@ export const ACTIVITY_EVENTS = [
   "generated",
   "refused",
   "paused",
+  /** A page's QR code: its account added (`title`: the account's name). */
+  "code_added",
+  /** An account it scanned linked to a login (`title`: the login's). */
+  "code_linked",
 ] as const;
 
 export const activityViewSchema = z.object({

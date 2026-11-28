@@ -6,6 +6,8 @@ import { utf8 } from "../noise/bytes";
 import { decodeEnvelope, encodeEnvelope, encodePlain, readPlain } from "./envelope";
 import { clientHello, copyPart, request, startApp, unlockRequest } from "./messages";
 import {
+  MAX_SCAN_BYTES,
+  MAX_SCAN_SIDE,
   REFUSALS,
   appPlainSchema,
   clientPlainSchema,
@@ -22,6 +24,7 @@ import {
   requestSchema,
   responseSchema,
   savedSchema,
+  scannedAnswerSchema,
   statusAnswerSchema,
   doneSchema,
 } from "./schemas";
@@ -35,6 +38,7 @@ interface Fixtures {
   pushes: Record<string, unknown>;
   refusals: string[];
   policy_default: unknown;
+  limits: { scan_bytes: number; scan_side: number };
 }
 
 const f = vector("protocol.json") as Fixtures;
@@ -213,6 +217,7 @@ describe("requests", () => {
       delete: request(16, { op: "delete", item_id: item, ...facts }),
       site_matching: request(17, { op: "site_matching", ...facts, host: true }),
       link_code: request(18, { op: "link_code", item_id: item, ...facts }),
+      ...scanRequests(),
     };
     expect(Object.keys(built).toSorted()).toEqual(Object.keys(f.requests).toSorted());
     for (const [name, raw] of Object.entries(f.requests))
@@ -220,6 +225,27 @@ describe("requests", () => {
     expect(
       Object.entries(f.requests).filter(([, raw]) => !requestSchema.safeParse(raw).success),
     ).toEqual([]);
+  });
+
+  it("of a scan go with their fields in the app's order, the tab's page for the capture", () => {
+    // The vectors keep their keys sorted; on the wire they go in the order of the app's types
+    // (tests/protocol.rs checks its side): the frame facts flattened, the capture and `copy` last.
+    const built = Object.values(scanRequests()) as Record<string, unknown>[];
+    expect(new Set(built.map((r) => r.op))).toEqual(
+      new Set(["scan_qr", "scanned_code", "link_scanned"]),
+    );
+    const order: Record<string, string[]> = {
+      scan_qr: ["req", "op", "frame_url", "top_url", "frame_chain", "image"],
+      scanned_code: ["req", "op", "entry_id", "frame_url", "top_url", "frame_chain", "copy"],
+      link_scanned: ["req", "op", "entry_id", "item_id", "frame_url", "top_url", "frame_chain"],
+    };
+    for (const r of built) {
+      const fields = Object.keys(r);
+      expect(fields).toEqual((order[String(r.op)] ?? []).filter((key) => fields.includes(key)));
+    }
+    // The capture names the tab's page itself, which has no ancestors.
+    for (const scan of built.filter((r) => r.op === "scan_qr"))
+      expect(scan).not.toHaveProperty("frame_chain");
   });
 
   it("leave an empty frame chain out, as the app writes it", () => {
@@ -253,15 +279,24 @@ describe("answers and pushes", () => {
       found: foundSchema,
       done: doneSchema,
     };
-    const { refused, ...answered } = f.responses;
+    // Every example of a scan's answer (a time-based code's, a counter-based one's) reads alike.
+    const schemaOf = (name: string) =>
+      schemas[name] ?? (name.startsWith("scanned") ? scannedAnswerSchema : undefined);
+    const { refused, ...others } = f.responses;
     expect(responseSchema.parse(refused)).toEqual({ req: 5, ok: false, error: "http_downgrade" });
+    const answered = Object.fromEntries(Object.entries(others).filter(([, raw]) => raw.ok));
+    // Another refusal among the examples (a scan's): one the extension knows.
+    for (const raw of Object.values(others).filter((r) => !r.ok)) {
+      const response = responseSchema.parse(raw);
+      expect(!response.ok && refusalSchema.safeParse(response.error).success).toBe(true);
+    }
     const read = Object.entries(answered).map(([name, raw]) => {
       const response = responseSchema.parse(raw);
       return {
         name,
         req: response.req === raw.req,
         ok: response.ok,
-        result: schemas[name]?.safeParse(raw.result).success,
+        result: schemaOf(name)?.safeParse(raw.result).success,
       };
     });
     expect(read).toEqual(
@@ -276,6 +311,44 @@ describe("answers and pushes", () => {
     expect(nameless.save).toEqual({ action: "add_username", item_id: item });
     const fill = fillAnswerSchema.parse(f.responses.fill?.result);
     expect(fill.fields).toEqual([{ page_field: "pin", value: "4242" }]);
+  });
+
+  it("of a scan come whole, in the app's order; a counter-based code has no window", () => {
+    const answers = Object.entries(f.responses).filter(([name]) => name.startsWith("scanned"));
+    expect(answers.map(([name]) => name)).toContain("scanned");
+    // A counter-based code's window: both ends null, never one alone.
+    for (const [, raw] of answers) {
+      const read = scannedAnswerSchema.parse(raw.result);
+      expect(read.valid_from_ms === null).toBe(read.valid_until_ms === null);
+    }
+    // Every field always there, none this version does not know (their order is the app's own,
+    // which its tests check: the vectors sort the keys).
+    for (const [name, raw] of answers) {
+      const result = raw.result as Record<string, unknown>;
+      expect({ name, fields: Object.keys(result).toSorted() }).toEqual({
+        name,
+        fields: Object.keys(scannedAnswerSchema.shape).toSorted(),
+      });
+      expect(scannedAnswerSchema.parse(result)).toEqual(result);
+    }
+    const answer = f.responses.scanned?.result as Record<string, unknown>;
+    expect(
+      scannedAnswerSchema.safeParse({ ...answer, valid_from_ms: null, valid_until_ms: null })
+        .success,
+    ).toBe(true);
+    // Both times are always there: an answer without one is not the app's.
+    const { valid_until_ms: _, ...without } = answer;
+    expect(scannedAnswerSchema.safeParse(without).success).toBe(false);
+    const { link: __, ...unlinked } = answer;
+    expect(scannedAnswerSchema.safeParse(unlinked).success).toBe(false);
+    expect(scannedAnswerSchema.safeParse({ ...answer, link: null }).success).toBe(true);
+  });
+
+  it("say whether the app adds a page's QR code; an older one says nothing, which is no", () => {
+    const status = f.responses.status?.result as Record<string, unknown>;
+    expect(statusAnswerSchema.parse(status).scan_qr).toBe(true);
+    const { scan_qr: _, ...older } = status;
+    expect(statusAnswerSchema.parse(older).scan_qr).toBe(false);
   });
 
   it("pushes and answers are told apart", () => {
@@ -296,9 +369,53 @@ describe("answers and pushes", () => {
   it("every refusal is known, and the policy's defaults are the app's", () => {
     expect(f.refusals).toEqual([...REFUSALS]);
     for (const refusal of f.refusals) expect(refusalSchema.parse(refusal)).toBe(refusal);
+    expect(REFUSALS.slice(-2)).toEqual(["no_account", "several_accounts"]);
     expect(policySchema.parse(f.policy_default)).toEqual(f.policy_default);
     expect(policySchema.parse({})).toEqual(f.policy_default);
     // A frame rule of a later version is kept as it came; the extension then never fills such frames.
     expect(policySchema.parse({ cross_origin_frames: "later" }).cross_origin_frames).toBe("later");
   });
 });
+
+describe("the limits", () => {
+  it("of a scan's capture are the app's", () => {
+    expect(f.limits).toEqual({ scan_bytes: MAX_SCAN_BYTES, scan_side: MAX_SCAN_SIDE });
+    expect({ MAX_SCAN_BYTES, MAX_SCAN_SIDE }).toEqual({
+      MAX_SCAN_BYTES: 360 * 1024,
+      MAX_SCAN_SIDE: 4096,
+    });
+  });
+});
+
+/** Every example of the scan's three ops, as the extension writes it from the example's values
+ *  (its number, ids, addresses, capture): the fields, and which of them, are the extension's. */
+function scanRequests(): Record<string, object> {
+  const built: Record<string, object> = {};
+  for (const [name, raw] of Object.entries(f.requests)) {
+    const example = raw as Record<string, unknown>;
+    const req = Number(example.req);
+    const page = {
+      frame_url: String(example.frame_url),
+      top_url: String(example.top_url),
+      frame_chain: Array.isArray(example.frame_chain) ? example.frame_chain.map(String) : [],
+    };
+    const entry = String(example.entry_id);
+    if (example.op === "scan_qr")
+      built[name] = request(req, { op: "scan_qr", ...page, image: String(example.image) });
+    else if (example.op === "scanned_code")
+      built[name] = request(req, {
+        op: "scanned_code",
+        entry_id: entry,
+        ...page,
+        copy: example.copy === true,
+      });
+    else if (example.op === "link_scanned")
+      built[name] = request(req, {
+        op: "link_scanned",
+        entry_id: entry,
+        item_id: String(example.item_id),
+        ...page,
+      });
+  }
+  return built;
+}

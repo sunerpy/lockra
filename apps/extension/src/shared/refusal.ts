@@ -13,3 +13,13 @@ export function isWorded(code: string): code is Worded {
 export function refusalText(t: ExtensionT, code: string): string {
   return isWorded(code) ? t(`refusal.${code}`) : t("refusal.other", { code });
 }
+
+/** Why a scan (`card` false) or a button of its card got nothing: a page that changed while it
+ *  was captured added no account, one that changed under the card did nothing; `no_match` there is
+ *  a scan Lockra no longer gives codes for here, `not_found` an account no longer in Lockra. */
+export function scanText(t: ExtensionT, code: string, card = false): string {
+  if (code === "navigated") return card ? t("scan.cardNavigated") : t("scan.navigated");
+  if (code === "no_match") return t("scan.expired");
+  if (code === "not_found") return t("scan.gone");
+  return refusalText(t, code);
+}

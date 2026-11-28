@@ -14,5 +14,13 @@
   "commandMenu": {
     "message": "Open Lockra's menu at the field",
     "description": "The menu shortcut's name on the browser's shortcuts page."
+  },
+  "commandScan": {
+    "message": "Scan this page's QR code",
+    "description": "The scan command's name on the browser's shortcuts page (no key of its own)."
+  },
+  "menuScan": {
+    "message": "Add the QR code's account to Lockra",
+    "description": "The right-click menu's item: the account of the page's QR code into Lockra."
   }
 }

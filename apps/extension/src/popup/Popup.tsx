@@ -1,7 +1,8 @@
 // The toolbar popup (boards 30–32): 360 × 540 in every state, following the browser's light or dark
 // scheme. It shows what the background says (the connection to Lockra, the current site's logins)
-// and asks it to act; it holds no secret: a fill goes from Lockra to the page through the
-// background, a copy is Lockra's (which clears the clipboard in time).
+// and asks it to act; it holds no password: a fill goes from Lockra to the page through the
+// background, a copy is Lockra's (which clears the clipboard in time). The one code it shows is
+// that of the account of a QR code just scanned in this tab, which Lockra gives for minutes.
 import {
   Button,
   Card,
@@ -15,19 +16,20 @@ import {
   type LampTone,
   Logo,
   Menu,
+  OtpCode,
   Toggle,
   cx,
 } from "@lockra/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ItemSummary } from "../protocol/schemas";
-import type { PopupState, Screen } from "../shared/messages";
+import type { PopupRequest, PopupState, ScannedView, Screen } from "../shared/messages";
 import { Avatar } from "../shared/Avatar";
-import { refusalText } from "../shared/refusal";
+import { refusalText, scanText } from "../shared/refusal";
 import { useText } from "../shared/text";
 import { StaleNote, staleBackground } from "../shared/StaleNote";
 import { UpdateNote } from "../shared/UpdateNote";
 import type { PageClient } from "./client";
-import { type Page, usePage } from "./usePage";
+import { type Page, type Results, usePage } from "./usePage";
 
 const LAMP: Record<Screen, LampTone> = {
   loading: "idle",
@@ -113,7 +115,7 @@ function Body({ page, client, now }: { page: Page; client: PageClient; now: () =
   const send = page.send;
   switch (state.screen) {
     case "ready":
-      return <Ready page={page} state={state} client={client} />;
+      return <Ready page={page} state={state} client={client} now={now} />;
     case "unpaired":
       return <Unpaired state={state} onConnect={() => send({ kind: "pair" })} />;
     case "pairing":
@@ -373,7 +375,17 @@ function Ring({ fraction }: { fraction: number }) {
 
 // ---- the current site --------------------------------------------------------------------------
 
-function Ready({ page, state, client }: { page: Page; state: PopupState; client: PageClient }) {
+function Ready({
+  page,
+  state,
+  client,
+  now: clock,
+}: {
+  page: Page;
+  state: PopupState;
+  client: PageClient;
+  now: () => number;
+}) {
   const t = useText();
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
@@ -383,6 +395,26 @@ function Ready({ page, state, client }: { page: Page; state: PopupState; client:
   const box = useRef<HTMLDivElement>(null);
   const { send, results } = page;
   const site = state.site;
+  // A scan's outcome, or that of a request of its card (no item: the empty key).
+  const scanOutcome = results[""]?.action === "scan" ? results[""] : undefined;
+  /** The outcome there was as a scan was asked for (null: none asked): it scans until another
+   *  comes. */
+  const [scannedFrom, setScannedFrom] = useState<Results[string] | undefined | null>(null);
+  const scanning = scannedFrom !== null && scanOutcome === scannedFrom;
+  /** What the popup last asked of the scan: the scan itself, or a button of its card. */
+  const [asked, setAsked] = useState<"scan" | "card">("scan");
+  const card = (request: PopupRequest) => {
+    setAsked("card");
+    send(request);
+  };
+  // A scan that got nothing says so once: the tab's scan in the state tells it already.
+  const failedScan = state.scanned && "failed" in state.scanned ? state.scanned.failed : null;
+  const scanError =
+    scanOutcome &&
+    scanOutcome.outcome !== "done" &&
+    !(asked === "scan" && failedScan === scanOutcome.outcome)
+      ? scanOutcome.outcome
+      : null;
   const searching = text.trim() !== "";
   const items = searching
     ? page.search?.text === text
@@ -487,6 +519,38 @@ function Ready({ page, state, client }: { page: Page; state: PopupState; client:
           setActive(0);
         }}
       />
+      {state.scanQr === true && site?.fillable ? (
+        <Button
+          size="sm"
+          icon="scan"
+          className="self-start"
+          loading={scanning}
+          onClick={() => {
+            setScannedFrom(scanOutcome);
+            setAsked("scan");
+            send({ kind: "scan" });
+          }}>
+          {scanning ? t("popup.scanning") : t("popup.scan")}
+        </Button>
+      ) : null}
+      {state.scanned && "failed" in state.scanned ? (
+        <p role="alert" className="text-[12px] leading-5 text-danger" data-testid="scan-failed">
+          {scanText(t, state.scanned.failed)}
+        </p>
+      ) : state.scanned ? (
+        <ScannedCard
+          view={state.scanned}
+          now={clock}
+          onCopy={() => card({ kind: "scanned.copy" })}
+          onFill={() => card({ kind: "scanned.fill" })}
+          onLink={() => card({ kind: "scanned.link" })}
+        />
+      ) : null}
+      {scanError ? (
+        <p role="alert" className="text-[12px] leading-5 text-danger" data-testid="scan-error">
+          {scanText(t, scanError, asked === "card")}
+        </p>
+      ) : null}
       {http ? (
         <HttpConfirm onFill={() => fill(http, true)} onCancel={() => answer(http)} />
       ) : searching ? (
@@ -517,6 +581,111 @@ function Ready({ page, state, client }: { page: Page; state: PopupState; client:
         />
       )}
     </div>
+  );
+}
+
+/** What is left of a code's window, 0..1, and its whole seconds (as @lockra/ui's CountdownRing,
+ *  which wants the app's I18nProvider). */
+function remaining(
+  from: number,
+  until: number,
+  now: number,
+): { fraction: number; seconds: number } {
+  const span = Math.max(1, until - from);
+  const left = Math.min(span, Math.max(0, until - now));
+  return { fraction: left / span, seconds: Math.ceil(left / 1000) };
+}
+
+/** The account of the QR code scanned in this tab: its code and what is left of its window (none
+ *  for a counter-based code), to copy, to fill into the page, and the site's login to link it to. */
+function ScannedCard({
+  view,
+  now,
+  onCopy,
+  onFill,
+  onLink,
+}: {
+  view: ScannedView;
+  now: () => number;
+  onCopy: () => void;
+  onFill: () => void;
+  onLink: () => void;
+}) {
+  const t = useText();
+  const time = useNow(now);
+  const left =
+    view.validFrom !== null && view.validUntil !== null
+      ? remaining(view.validFrom, view.validUntil, time)
+      : null;
+  const name = view.issuer || view.account;
+  const note = view.missing
+    ? t(view.copied ? "scan.missingCopied" : "scan.missing")
+    : view.copied
+      ? t("scan.copied")
+      : null;
+  return (
+    <Card padding="none" className="flex flex-col gap-3 p-3.5" data-testid="scanned-card">
+      <p className="flex items-center gap-2 text-[13px] font-semibold">
+        <Icon name="scan" size={16} className="shrink-0 text-accent-text" />
+        {t(view.added ? "scan.added" : "scan.existing")}
+      </p>
+      <div className="flex items-center gap-3">
+        <Avatar name={name} fallback={view.account} size={36} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14px] font-semibold" title={name}>
+            {name}
+          </p>
+          {view.issuer && view.account ? (
+            <p className="truncate text-[12px] text-fg-muted" title={view.account}>
+              {view.account}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <OtpCode code={view.code} size="md" className="min-w-0 flex-1" />
+        {left ? (
+          <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-fg-muted">
+            <span data-testid="scanned-ring" className="inline-flex">
+              <Ring fraction={left.fraction} />
+            </span>
+            <span className="tabular-nums" data-testid="scanned-seconds">
+              {t("scan.seconds", { n: left.seconds })}
+            </span>
+          </span>
+        ) : (
+          <span className="shrink-0 text-[12px] text-fg-subtle">{t("scan.counter")}</span>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon="copy" variant={view.fill ? "outline" : "primary"} onClick={onCopy}>
+          {t("scan.copy")}
+        </Button>
+        {view.fill ? (
+          <Button size="sm" icon="key" variant="primary" onClick={onFill}>
+            {t("scan.fill")}
+          </Button>
+        ) : null}
+      </div>
+      {view.link ? (
+        <div className="flex flex-col items-start gap-1.5 rounded-6 bg-inset px-2.5 py-2">
+          <p className="text-[12px] leading-5 text-fg-muted">{t("scan.linkHint")}</p>
+          <Button size="sm" icon="link" onClick={onLink}>
+            {t("scan.link", { title: view.link.title })}
+          </Button>
+        </div>
+      ) : null}
+      {note ? (
+        <p role="status" className="text-[12px] leading-5 text-fg-muted">
+          {note}
+        </p>
+      ) : null}
+      {view.linked === undefined ? null : (
+        <p role="status" className="text-[12px] leading-5 text-fg-muted">
+          {t("scan.linked", { title: view.linked })}
+        </p>
+      )}
+    </Card>
   );
 }
 

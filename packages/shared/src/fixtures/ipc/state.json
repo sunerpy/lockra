@@ -378,6 +378,36 @@
           "refusal": null,
           "site": "old.example",
           "title": "Old"
+        },
+        {
+          "at_ms": 1789999996000,
+          "browser": "chrome",
+          "event": "code_linked",
+          "item_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000014",
+          "label": "Work",
+          "refusal": null,
+          "site": "github.com",
+          "title": "GitHub"
+        },
+        {
+          "at_ms": 1789999995000,
+          "browser": "chrome",
+          "event": "code_added",
+          "item_id": null,
+          "label": "Work",
+          "refusal": null,
+          "site": "github.com",
+          "title": "GitHub: octocat"
+        },
+        {
+          "at_ms": 1789999994000,
+          "browser": "chrome",
+          "event": "refused",
+          "item_id": null,
+          "label": "Work",
+          "refusal": "several_accounts",
+          "site": "github.com",
+          "title": null
         }
       ],
       "available": true,
