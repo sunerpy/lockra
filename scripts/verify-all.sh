@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Every gate of the repository, in order, stopping at the first failure: formatting (Rust, and
-# oxfmt over TS, JSON, YAML, TOML and Markdown), clippy, the Rust tests (the IPC contract fixtures
+# Every gate of the repository, in order, stopping at the first failure: the checkout's line
+# endings (first: the formatters and tests misread a CRLF checkout), formatting (Rust, and oxfmt
+# over TS, JSON, YAML, TOML and Markdown), clippy, the Rust tests (the IPC contract fixtures
 # are compared byte for byte there), the crates' line coverage floor, the web packages' lint,
 # types and tests with their own coverage floors, the release configuration, no colour literal in
 # a component, no window message listener, a release bundle free of development code, the browser
@@ -26,6 +27,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 2
 fi
 
+step "line endings";     scripts/check-line-endings.sh
 step "format";           make -s fmt-check
 # The shells' generate_context! needs the web apps' output folders, even empty (a fresh clone).
 mkdir -p apps/desktop/dist apps/mobile/dist
