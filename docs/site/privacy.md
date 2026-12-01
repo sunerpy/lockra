@@ -47,12 +47,22 @@ that synchronises, or sync them, encrypted, through your storage or a relay.
 
 <StatusTag status="available" /> Available from version 0.10.0.
 
-The [browser extension](/passwords/browser) sends nothing over the network and collects nothing.
-It talks only to Lockra on the same computer, through the browser's native messaging, over a
-connection encrypted between the two. In your browser profile it keeps its own key and the pairing
-with Lockra; while you use it, the site's logins as it last listed them (titles and user names, no
-password) stay in the browser's memory until Lockra locks. A login's password reaches it only when
-you fill or copy it.
+The [browser extension](/passwords/browser) has no server and sends nothing over the internet;
+nothing it handles reaches the developer. It talks only to Lockra on the same computer, through the
+browser's native messaging, over a connection encrypted between the two. It hands Lockra the
+addresses the browser reports for the page and the frame you use it in, and what you search for in
+its popup. In your browser profile it keeps its own key and the pairing with Lockra; while you use
+it, the site's logins as it last listed them (titles, user names and email addresses, no password)
+stay in the browser's memory until Lockra locks. A login's password reaches it only when you fill
+it; when you copy one, Lockra puts it on the clipboard itself.
+
+With [site access](/passwords/browser#site-access), the extension also reads the user name and
+password of a sign-in or sign-up form you submit and hands them to Lockra, which offers to save or
+update the login; the extension keeps them in the browser's memory for up to five minutes, for that
+offer. A password Lockra generates for a sign-up form is kept the same way. The extension forgets
+them when the tab closes, when Lockra locks and when the browser restarts the extension. **Remove
+access** on the extension's settings page, or the browser's own extension settings, take site
+access back.
 
 <StatusTag status="available" /> From version 0.17.0, to add the QR code a page shows
 ([Adding the QR code on a page](/passwords/browser#adding-the-qr-code-on-a-page)), the extension

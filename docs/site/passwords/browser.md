@@ -604,18 +604,24 @@ window otherwise.
 
 ## What the extension can and cannot see
 
-- **No vault.** The extension keeps no logins. A login's password reaches it only when you fill or
-  copy it, and for filling only from a login that matches the page. It never sees a login set to
-  **Not for the extension**, not even in its search.
+- **No vault.** The extension keeps no logins. A login's password reaches it only when you fill it,
+  and only from a login that matches the page; when you copy one, Lockra puts it on the clipboard
+  itself. It never sees a login set to **Not for the extension**, not even in its search.
 - **What stays in the browser.** Its own key, the pairing and whether its menu opens on a click
   into a field, in your browser profile; while you use
-  it, the site's logins as it last listed them (titles and user names, no password), in the
-  browser's memory until Lockra locks.
+  it, the site's logins as it last listed them (titles, user names and email addresses, no
+  password), in the browser's memory until Lockra locks.
+- **What you submit.** With [site access](#site-access), the user name and password of a sign-in or
+  sign-up form you submit go to Lockra, which offers to save or update the login, and stay in the
+  browser's memory for up to five minutes for that offer; so does a password Lockra generates for a
+  sign-up form. The extension forgets them when the tab closes, when Lockra locks and when the
+  browser restarts the extension.
 - **A scanned account's code.** <StatusTag status="available" /> From version 0.17.0: after you scan a page's QR code,
   the extension gets that account's code for five minutes, on that site only, to show it and fill it
   in; it gets no other account's code this way. The picture of the tab goes to Lockra alone.
 - **No network.** It talks only to Lockra on the same computer, through the browser's native
-  messaging, encrypted end to end; it sends nothing anywhere else and collects nothing.
+  messaging, encrypted end to end; it sends nothing anywhere else, and nothing it handles reaches
+  the developer.
 - **The page cannot pretend.** Lockra checks the addresses the browser reports for the page and for
   the frame the form is in, never what the page says about itself, and a page cannot click Lockra's
   menu for you: a click counts only when the menu has been visible, uncovered and still for at least
