@@ -45,7 +45,12 @@
     "copyright": "Copyright 2026 The Lockra Authors",
     "license": "Apache-2.0",
     "windows": {
-      "nsis": { "installMode": "currentUser", "installerHooks": "windows/installer-hooks.nsh" }
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
     },
     "createUpdaterArtifacts": true,
     "linux": {
