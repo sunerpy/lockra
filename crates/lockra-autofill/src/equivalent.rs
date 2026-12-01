@@ -215,9 +215,9 @@ mod tests {
     #[test]
     fn the_bundled_list_follows_its_schema() {
         let entries = bundled_entries(crate::data::SHARED_CREDENTIALS).unwrap();
-        // 112 entries at the pinned commit: 55 shared groups and 57 one-way ones.
-        assert_eq!(entries.len(), 112);
-        assert_eq!(entries.iter().filter(|entry| matches!(entry, Entry::Shared(_))).count(), 55);
+        // 161 entries at the pinned commit: 85 shared groups and 76 one-way ones.
+        assert_eq!(entries.len(), 161);
+        assert_eq!(entries.iter().filter(|entry| matches!(entry, Entry::Shared(_))).count(), 85);
         for entry in &entries {
             let lists: Vec<&Vec<String>> = match entry {
                 Entry::Shared(shared) => vec![&shared.shared],

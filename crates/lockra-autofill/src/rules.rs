@@ -316,8 +316,8 @@ mod tests {
     #[test]
     fn the_bundled_rules_follow_their_schema() {
         let quirks = bundled_quirks(data::PASSWORD_RULES).unwrap();
-        // 436 entries at the pinned commit, none of them exact-only, each with rules that read.
-        assert_eq!(quirks.len(), 436);
+        // 478 entries at the pinned commit, none of them exact-only, each with rules that read.
+        assert_eq!(quirks.len(), 478);
         assert!(quirks.values().all(|(rules, exact)| !exact && *rules != PasswordRules::default()));
         assert!(bundled_quirks(r#"{"example.com": {"password-rules": "minlength: 7;", "other": 1}}"#).is_err());
         assert!(bundled_quirks(r#"{"example.com": {"exact-domain-match-only": true}}"#).is_err());
