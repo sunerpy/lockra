@@ -38,6 +38,7 @@ step "release config";   python3 .github/scripts/tauri-release.py check-config -
 step "colour literals";  scripts/check-no-literal-colors.sh
 step "window messages";  scripts/check-no-window-message.sh
 step "case-only names"; scripts/check-case-paths.sh
+step "line endings";    scripts/check-line-endings.sh
 step "release bundle";   scripts/check-web-bundle.sh
 step "extension bundle"; scripts/check-extension-bundle.sh
 step "extension files";  scripts/package-extension.sh --check

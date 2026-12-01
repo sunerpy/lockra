@@ -1,3 +1,14 @@
+# Text files are LF in the repository and in every checkout, on Windows too: a build there reads the
+# bytes Linux and macOS read (the extension's build id, the bundled data's SHA-256). CI's Windows
+# runner checks out with core.autocrlf on; scripts/check-line-endings.sh checks the result there.
+* text=auto eol=lf
+# Windows batch files keep CRLF, which cmd.exe expects.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # The import fixtures are read byte for byte by the tests (CRLF where the app that writes them
 # writes CRLF, binary files): no line-ending conversion on checkout, on Windows either.
 crates/lockra-transfer/tests/fixtures/** -text
+# The bundled third-party data stays byte for byte as published (data/SOURCES pins each file's
+# SHA-256): no conversion either way.
+crates/lockra-autofill/data/** -text
