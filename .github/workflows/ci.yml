@@ -542,6 +542,11 @@ jobs:
       - name: Crate tests (vault, core, remote)
         shell: bash
         run: cargo test --locked -p lockra-vault -p lockra-core -p lockra-remote
+      # The bundled third-party data as this checkout compiles it in: include_bytes! reads the work
+      # tree, and the tests compare each file with the SHA-256 that data/SOURCES pins.
+      - name: Bundled data tests
+        shell: bash
+        run: cargo test --locked -p lockra-autofill --lib
       # The browser channel on Windows itself: the named pipe (refusing a second first instance),
       # the manifests' registry keys under HKCU\Software\Lockra-Test, the relay.
       - name: Browser channel tests
