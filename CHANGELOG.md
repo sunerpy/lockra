@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/sunerpy/lockra/compare/v0.18.0...v0.18.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **desktop:** Windows 安装程序和卸载程序也用应用图标，不再是 NSIS 的默认图标 ([#232](https://github.com/sunerpy/lockra/issues/232)) ([85c6e3a](https://github.com/sunerpy/lockra/commit/85c6e3a8140a6fe9b81a155af253dddf71c6dab7))
+
 ## [0.18.0](https://github.com/sunerpy/lockra/compare/v0.17.0...v0.18.0) (2026-12-01)
 
 
