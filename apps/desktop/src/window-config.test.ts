@@ -75,6 +75,23 @@ describe("tauri window configuration", () => {
   });
 });
 
+describe("the Windows installer", () => {
+  const bundle = readJson("tauri.conf.json").bundle as {
+    icon: string[];
+    windows?: { nsis?: { installerIcon?: string; uninstallerIcon?: string } };
+  };
+
+  it("regression: the installer and the uninstaller carry the app icon, not NSIS's default", () => {
+    // Without these two the template leaves MUI_ICON and MUI_UNICON unset and NSIS draws its own
+    // icons (every release up to 0.18.0); the installed app took icon.ico from bundle.icon.
+    const nsis = bundle.windows?.nsis;
+    expect(bundle.icon).toContain("icons/icon.ico");
+    expect(nsis?.installerIcon).toBe("icons/icon.ico");
+    expect(nsis?.uninstallerIcon).toBe("icons/icon.ico");
+    expect(existsSync(path.join(SRC_TAURI, "icons/icon.ico"))).toBe(true);
+  });
+});
+
 describe("the webview's permissions", () => {
   const capability = readJson("capabilities/default.json") as {
     windows: string[];
