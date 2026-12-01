@@ -181,7 +181,11 @@ It was recorded outside the repository, as Voltip's tutorial is: the real app (b
 site-screens`) and the real extension in Chrome for Testing under Xvfb, driven by real X input on a
 made-up site (`acme.example`, which checks the codes for real), then cut from the input's log. The
 pointer, the highlight boxes and the flash of the QR code's screenshot were drawn in the edit.
-Record it again when one of those flows changes.
+Record it again when one of those flows changes. On 2026-12-01 only its title card, the first three
+seconds and their fade, took the new mark (晶核 · 澄空): the old tile was painted over on the poster,
+the same difference added to those frames in proportion to the card's share of the fade, and the
+video encoded again as before (x264 `slow`, CRF 18, the index at the front); the rest of the tour
+still shows the old mark in the app's sidebar and in the extension.
 
 The READMEs show the 960 × 600 GIF of the same tour as a GitHub attachment
 (`github.com/user-attachments/assets/…`), which keeps it out of the repository. An attachment
