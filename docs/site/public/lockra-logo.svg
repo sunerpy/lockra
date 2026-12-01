@@ -1,16 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
-  <!-- Lockra's mark for the documentation site: a copy of apps/desktop/src-tauri/icons/icon.svg, the
-       source of the app's icons. -->
+  <!-- Lockra's mark for the documentation site: the app icon (apps/desktop/src-tauri/icons/icon.svg),
+       written by scripts/logo/sources.py. -->
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3D7BFF"/>
-      <stop offset="1" stop-color="#7C5CFF"/>
-    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EAF2FF"/><stop offset="1" stop-color="#A8C6F2"/></linearGradient>
+    <clipPath id="glass"><path d="M39 43 H61 C75.4 43 77 44.6 77 59 V65 C77 79.4 75.4 81 61 81 H39 C24.6 81 23 79.4 23 65 V59 C23 44.6 24.6 43 39 43 Z"/></clipPath>
+    <clipPath id="outside"><path d="M0 0 H100 V100 H0 Z M39 43 C24.6 43 23 44.6 23 59 V65 C23 79.4 24.6 81 39 81 H61 C75.4 81 77 79.4 77 65 V59 C77 44.6 75.4 43 61 43 Z"/></clipPath>
+    <clipPath id="below-top"><path d="M0 0 H100 V100 H0 Z M39 45.5 C24.6 45.5 23 47.1 23 61.5 V67.5 C23 81.9 24.6 83.5 39 83.5 H61 C75.4 83.5 77 81.9 77 67.5 V61.5 C77 47.1 75.4 45.5 61 45.5 Z"/></clipPath>
+    <linearGradient id="shackle" x1="0" y1="18.75" x2="0" y2="43" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3484F7"/><stop offset="1" stop-color="#1764E0"/></linearGradient>
+    <linearGradient id="legs" x1="0" y1="43" x2="0" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1764E0" stop-opacity="0.38"/><stop offset="1" stop-color="#1764E0" stop-opacity="0"/></linearGradient>
+    <radialGradient id="frost" cx="50" cy="62" r="30" gradientUnits="userSpaceOnUse" gradientTransform="translate(50 62) scale(1 0.74) translate(-50 -62)"><stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.66"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.98"/></radialGradient>
+    <radialGradient id="glow" cx="50" cy="62" r="17" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3483F5" stop-opacity="0.32"/><stop offset="1" stop-color="#3483F5" stop-opacity="0"/></radialGradient>
+    <radialGradient id="core" cx="50" cy="62" r="6.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4A92F9"/><stop offset="1" stop-color="#1764E0"/></radialGradient>
+    <radialGradient id="heart" cx="50" cy="62" r="3.6" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="top-light" x1="0" y1="43" x2="0" y2="45.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
   </defs>
   <rect width="100" height="100" rx="22" fill="url(#tile)"/>
-  <path d="M37 45 V36 A13 13 0 0 1 63 36 V45" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
-  <rect x="26" y="43" width="48" height="37" rx="9" fill="#FFFFFF"/>
-  <circle cx="38" cy="61.5" r="4.2" fill="#5B6BFF"/>
-  <circle cx="50" cy="61.5" r="4.2" fill="#5B6BFF"/>
-  <circle cx="62" cy="61.5" r="4.2" fill="#5B6BFF"/>
+  <path d="M39 44.6 H61 C75.4 44.6 77 46.2 77 60.6 V66.6 C77 81 75.4 82.6 61 82.6 H39 C24.6 82.6 23 81 23 66.6 V60.6 C23 46.2 24.6 44.6 39 44.6 Z" fill="#18489A" fill-opacity="0.2"/>
+  <path d="M39 44.9 H61 C75.67 44.9 77.3 46.53 77.3 61.2 V67.2 C77.3 81.87 75.67 83.5 61 83.5 H39 C24.33 83.5 22.7 81.87 22.7 67.2 V61.2 C22.7 46.53 24.33 44.9 39 44.9 Z" fill="#18489A" fill-opacity="0.06"/>
+  <path d="M39 45.2 H61 C75.94 45.2 77.6 46.86 77.6 61.8 V67.8 C77.6 82.74 75.94 84.4 61 84.4 H39 C24.06 84.4 22.4 82.74 22.4 67.8 V61.8 C22.4 46.86 24.06 45.2 39 45.2 Z" fill="#18489A" fill-opacity="0.05"/>
+  <path d="M39 45.5 H61 C76.21 45.5 77.9 47.19 77.9 62.4 V68.4 C77.9 83.61 76.21 85.3 61 85.3 H39 C23.79 85.3 22.1 83.61 22.1 68.4 V62.4 C22.1 47.19 23.79 45.5 39 45.5 Z" fill="#18489A" fill-opacity="0.04"/>
+  <path d="M39 45.8 H61 C76.48 45.8 78.2 47.52 78.2 63 V69 C78.2 84.48 76.48 86.2 61 86.2 H39 C23.52 86.2 21.8 84.48 21.8 69 V63 C21.8 47.52 23.52 45.8 39 45.8 Z" fill="#18489A" fill-opacity="0.03"/>
+  <path d="M39 46 H61 C76.75 46 78.5 47.75 78.5 63.5 V69.5 C78.5 85.25 76.75 87 61 87 H39 C23.25 87 21.5 85.25 21.5 69.5 V63.5 C21.5 47.75 23.25 46 39 46 Z" fill="#18489A" fill-opacity="0.02"/>
+  <path d="M39 46.2 H61 C77.02 46.2 78.8 47.98 78.8 64 V70 C78.8 86.02 77.02 87.8 61 87.8 H39 C22.98 87.8 21.2 86.02 21.2 70 V64 C21.2 47.98 22.98 46.2 39 46.2 Z" fill="#18489A" fill-opacity="0.01"/>
+  <g clip-path="url(#outside)"><path d="M36 63 V33.5 C36 24.5 37 23.5 46 23.5 H54 C63 23.5 64 24.5 64 33.5 V63" fill="none" stroke="url(#shackle)" stroke-width="9.5" stroke-linecap="round"/></g>
+  <path d="M39 43 H61 C75.4 43 77 44.6 77 59 V65 C77 79.4 75.4 81 61 81 H39 C24.6 81 23 79.4 23 65 V59 C23 44.6 24.6 43 39 43 Z" fill="url(#frost)"/>
+  <g clip-path="url(#glass)"><path d="M36 63 V33.5 C36 24.5 37 23.5 46 23.5 H54 C63 23.5 64 24.5 64 33.5 V63" fill="none" stroke="url(#legs)" stroke-width="9.5" stroke-linecap="round"/></g>
+  <g clip-path="url(#glass)"><path d="M39 43 H61 C75.4 43 77 44.6 77 59 V65 C77 79.4 75.4 81 61 81 H39 C24.6 81 23 79.4 23 65 V59 C23 44.6 24.6 43 39 43 Z" fill="none" stroke="#3F78D2" stroke-opacity="0.34" stroke-width="2.4"/></g>
+  <g clip-path="url(#glass)"><circle cx="50" cy="62" r="17" fill="url(#glow)"/></g>
+  <circle cx="50" cy="62" r="6.5" fill="url(#core)"/>
+  <circle cx="50" cy="62" r="3.6" fill="url(#heart)"/>
+  <g clip-path="url(#below-top)"><path d="M39 43 H61 C75.4 43 77 44.6 77 59 V65 C77 79.4 75.4 81 61 81 H39 C24.6 81 23 79.4 23 65 V59 C23 44.6 24.6 43 39 43 Z" fill="url(#top-light)"/></g>
 </svg>

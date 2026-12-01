@@ -56,16 +56,20 @@ text in the fill. `prefers-reduced-transparency` turns the frost and the translu
 | `--chip-on-bg` / `--chip-on-fg` (the filter chip that is on)                  | accent-soft / accent-text               | white glass (`nav-active`) / `fg`                                        | ink: `primary` / `primary-fg`                           |
 | `--tile-copied-*` / `--tile-pill-*` (a card just copied), `--tile-hover-edge` | the card, an accent pill; the edge kept | the same                                                                 | the card turns to ink, plain text; an ink edge on hover |
 | `--row-pill-bg` / `--row-pill-fg` (a row just copied)                         | accent-soft / accent-text               | the same                                                                 | ink: `fg` / `surface`                                   |
-| `--logo-body` / `--logo-dots` (the in-app logo)                               | `#339cff` / white                       | `#3d7bff` (night `#6e9bff`) / white                                      | `#2142ff` (night `#8fa3ff`) / white                     |
 
 Roles (same names in every theme): `canvas surface inset inset2 border border-strong fg fg-muted
 fg-subtle primary primary-fg accent accent-fg accent-soft accent-text accent-text-hover thumb ok
 ok-soft ok-text danger danger-soft warning warning-soft info info-soft nav nav-active track
-keycap-bg keycap-border scrim qr-plate mark` and the shadows `pop` (menus, popovers, toasts), `win`
+keycap-bg keycap-border scrim qr-plate mark logo-blue logo-glass logo-light logo-light-small` and the shadows `pop` (menus, popovers, toasts), `win`
 (dialogs) and `thumb` (the switch). `track` is Voltip's `led-off` (the unlit part of progress
 bars), renamed for what it does here; `qr-plate` is white in every theme (a QR code's quiet
 zone); Voltip's other dictation-only roles (LED levels, pill,
-waveform, desktop mock, diff) are not carried over.
+waveform, desktop mock, diff) are not carried over. The `logo-*` roles colour the in-app logo and
+follow no accent choice: `logo-blue` (shackle, the glass's edge, core) / `logo-glass` are light
+`#2160ff` / `#dfe7f6`, dark `#4d94ff` / `#252b37`, warm `#2160ff` / `#e4e6ea`, graphite `#5c9dff` /
+`#3a4150`, 澄空 `#3d7bff` / `#d8e6fd` (night `#6e9bff` / `#243258`), 墨白 `#2160ff` / `#dfe7f6`
+(night `#6e9bff` / `#2c2f37`); `logo-light` is white, `logo-light-small` the blue on the light
+themes and white on the dark ones.
 
 ### Accent
 
@@ -109,7 +113,7 @@ against white, as in Codex: state is never carried by the fill alone.
   bar stay `fg-muted`, since `warning` is under 4.5:1 there).
 - `danger`: destructive actions, failed backups, wrong passwords.
 - **No hex literal in a TSX file** (`scripts/check-no-literal-colors.sh`), the logo included: inside
-  the app it sits on the theme's card and takes `--logo-body` / `--logo-dots`.
+  the app it sits on the theme's card and takes the theme's `--logo-*` roles.
 
 ### Account colours
 
@@ -217,13 +221,18 @@ The window is frameless (`decorations: false`; macOS keeps its traffic lights th
 Ported from Voltip (same anatomy and props, Voltip-only options removed): `Icon Lamp LampText
 Eyebrow Card Panel Badge Chip Button IconButton Toggle Segmented Input Select Menu Popover Keycap(s)
 Banner StatusRow SettingsLayout EmptyState Progress Table ThemeTile ThemeSwitch Dialog Toast
-CommandPalette Sidebar Toolbar TitleBar OptionCard`, plus `Logo`: a padlock under its shackle, its
-body showing a masked code (three dots). Inside the app it sits on the theme's card (`bg-surface`,
-`hairline`, `panel`: frosted in 澄空, paper in 墨白), the shackle in `fg`, the body the theme's own
-blue (`--logo-body`, whatever the accent), the dots `--logo-dots`. The app icon
-(`apps/desktop/src-tauri/icons/icon.svg`, the Android icon sources, the site's `lockra-logo.svg`)
-puts a white padlock on the brand's blue-violet tile (`#3D7BFF` → `#7C5CFF`, dots `#5B6BFF`). Both
-were the owner's choice on 2026-10-11 (Penpot 「Lockra 界面方向」 › 「00 · Logo」, options B and C).
+CommandPalette Sidebar Toolbar TitleBar OptionCard`, plus `Logo`: 晶核 · 澄空, the owner's choice
+of 2026-12-01 (four directions and a refinement, `lockra-design/2026-12-01-logo` outside the repository).
+A square-shouldered shackle stands behind a squircle of frosted glass, its legs fading as they go
+deeper in; the core lit at the glass's centre is the secret only this device opens. Inside the app it
+sits on the theme's card (`bg-surface`, `hairline`, `panel`: frosted in 澄空, paper in 墨白): the
+shackle, the glass's edge and the core in `--logo-blue` (the theme's own blue, hue 216–223°, whatever
+the accent), the glass `--logo-glass`, the core's light `--logo-light`; at 28 px and below the edge is
+one CSS pixel and the light takes `--logo-light-small` (the blue itself on the light themes, so the
+core reads solid). The app icon (`apps/desktop/src-tauri/icons/icon.svg`, the Android icon sources,
+the site's `lockra-logo.svg`, all written by `scripts/logo/sources.py`) puts the lock on a pale azure
+tile lit from above (`#EAF2FF` → `#A8C6F2`), the shackle `#3484F7` → `#1764E0`; the tray draws it in
+one azure (`#2B7BF2`) with a white core. No hue of the mark is violet (none in 232–335°).
 
 New for Lockra:
 

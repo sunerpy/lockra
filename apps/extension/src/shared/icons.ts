@@ -40,36 +40,171 @@ export function icon(doc: Document, name: IconName, size: number, className = ""
   return svg;
 }
 
-/** The in-app logo (@lockra/ui `Logo`): the padlock on the theme's card, its colours the theme's. */
+/** The paths of @lockra/ui's `Logo` (the app icon's lock; checked against it by avatar-look.test.tsx). */
+const LOGO = {
+  shackle: "M36 63 V33.5 C36 24.5 37 23.5 46 23.5 H54 C63 23.5 64 24.5 64 33.5 V63",
+  glass:
+    "M39 43 H61 C75.4 43 77 44.6 77 59 V65 C77 79.4 75.4 81 61 81 H39 C24.6 81 23 79.4 23 65 V59 C23 44.6 24.6 43 39 43 Z",
+  outside:
+    "M0 0 H100 V100 H0 Z M39 43 C24.6 43 23 44.6 23 59 V65 C23 79.4 24.6 81 39 81 H61 C75.4 81 77 79.4 77 65 V59 C77 44.6 75.4 43 61 43 Z",
+  belowTop:
+    "M0 0 H100 V100 H0 Z M39 45.5 C24.6 45.5 23 47.1 23 61.5 V67.5 C23 81.9 24.6 83.5 39 83.5 H61 C75.4 83.5 77 81.9 77 67.5 V61.5 C77 47.1 75.4 45.5 61 45.5 Z",
+} as const;
+
+/** `Logo`'s small sizes: the glass's edge one CSS pixel, the core's light `--logo-light-small`. */
+const LOGO_SMALL = 28;
+
+let logoCount = 0;
+
+function el(
+  doc: Document,
+  tag: string,
+  attrs: Record<string, string>,
+  ...children: Element[]
+): SVGElement {
+  const e = doc.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+}
+
+/** The in-app logo (@lockra/ui `Logo`): the glass lock on the theme's card, its colours the theme's
+ *  `--logo-*` roles; every call has its own ids, so several frames' logos in a page never share one. */
 export function logo(doc: Document, size: number): HTMLSpanElement {
+  logoCount += 1;
+  const id = `lk-logo-x${logoCount}-`;
+  const url = (name: string) => `url(#${id}${name})`;
+  const small = size <= LOGO_SMALL;
   const box = doc.createElement("span");
   box.setAttribute("aria-hidden", "true");
   box.className = "inline-flex shrink-0 overflow-hidden rounded-[22%] bg-surface hairline panel";
   box.style.width = `${size}px`;
   box.style.height = `${size}px`;
-  const svg = doc.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 100 100");
-  svg.setAttribute("width", "100%");
-  svg.setAttribute("height", "100%");
-  const shackle = doc.createElementNS(SVG, "path");
-  shackle.setAttribute("d", "M37 45 V36 A13 13 0 0 1 63 36 V45");
-  shackle.setAttribute("fill", "none");
-  shackle.setAttribute("stroke-width", "7");
-  shackle.setAttribute("stroke-linecap", "round");
-  shackle.setAttribute("class", "stroke-fg");
-  const body = doc.createElementNS(SVG, "rect");
-  for (const [k, v] of Object.entries({ x: "26", y: "43", width: "48", height: "37", rx: "9" }))
-    body.setAttribute(k, v);
-  body.setAttribute("class", "fill-[var(--logo-body)]");
-  svg.append(shackle, body);
-  for (const cx of [38, 50, 62]) {
-    const dot = doc.createElementNS(SVG, "circle");
-    dot.setAttribute("cx", String(cx));
-    dot.setAttribute("cy", "61.5");
-    dot.setAttribute("r", "4.2");
-    dot.setAttribute("class", "fill-[var(--logo-dots)]");
-    svg.append(dot);
-  }
+  const stop = (offset: string, opacity?: string) =>
+    el(doc, "stop", {
+      offset,
+      "stop-color": "currentColor",
+      ...(opacity ? { "stop-opacity": opacity } : {}),
+    });
+  const user = { gradientUnits: "userSpaceOnUse" };
+  const svg = el(
+    doc,
+    "svg",
+    {
+      viewBox: "0 0 100 100",
+      width: "100%",
+      height: "100%",
+      "aria-hidden": "true",
+      focusable: "false",
+    },
+    el(
+      doc,
+      "defs",
+      {},
+      el(doc, "clipPath", { id: `${id}glass` }, el(doc, "path", { d: LOGO.glass })),
+      el(doc, "clipPath", { id: `${id}outside` }, el(doc, "path", { d: LOGO.outside })),
+      el(doc, "clipPath", { id: `${id}below-top` }, el(doc, "path", { d: LOGO.belowTop })),
+      el(
+        doc,
+        "linearGradient",
+        { id: `${id}legs`, x1: "0", y1: "43", x2: "0", y2: "60", ...user, class: "text-logo-blue" },
+        stop("0", "0.45"),
+        stop("1", "0"),
+      ),
+      el(
+        doc,
+        "radialGradient",
+        { id: `${id}glow`, cx: "50", cy: "62", r: "17", ...user, class: "text-logo-blue" },
+        stop("0", "0.3"),
+        stop("1", "0"),
+      ),
+      el(
+        doc,
+        "radialGradient",
+        {
+          id: `${id}heart`,
+          "data-part": "heart-light",
+          cx: "50",
+          cy: "62",
+          r: "3.6",
+          ...user,
+          class: small ? "text-logo-light-small" : "text-logo-light",
+        },
+        stop("0"),
+        stop("1", "0"),
+      ),
+      el(
+        doc,
+        "linearGradient",
+        {
+          id: `${id}top-light`,
+          x1: "0",
+          y1: "43",
+          x2: "0",
+          y2: "45.5",
+          ...user,
+          class: "text-logo-light",
+        },
+        stop("0", "0.7"),
+        stop("1", "0"),
+      ),
+    ),
+    el(
+      doc,
+      "g",
+      { "clip-path": url("outside") },
+      el(doc, "path", {
+        "data-part": "shackle",
+        d: LOGO.shackle,
+        fill: "none",
+        "stroke-width": "9.5",
+        "stroke-linecap": "round",
+        class: "stroke-logo-blue",
+      }),
+    ),
+    el(doc, "path", { "data-part": "glass", d: LOGO.glass, class: "fill-logo-glass" }),
+    el(
+      doc,
+      "g",
+      { "clip-path": url("glass") },
+      el(doc, "path", {
+        "data-part": "legs",
+        d: LOGO.shackle,
+        fill: "none",
+        stroke: url("legs"),
+        "stroke-width": "9.5",
+        "stroke-linecap": "round",
+      }),
+    ),
+    el(
+      doc,
+      "g",
+      { "clip-path": url("glass") },
+      el(doc, "path", {
+        "data-part": "rim",
+        d: LOGO.glass,
+        fill: "none",
+        "stroke-width": small ? (200 / (size - 2)).toFixed(2) : "2.6",
+        "stroke-opacity": small ? "0.85" : "0.55",
+        class: "stroke-logo-blue",
+      }),
+      el(doc, "circle", { cx: "50", cy: "62", r: "17", fill: url("glow") }),
+    ),
+    el(doc, "circle", {
+      "data-part": "core",
+      cx: "50",
+      cy: "62",
+      r: "6.5",
+      class: "fill-logo-blue",
+    }),
+    el(doc, "circle", { "data-part": "heart", cx: "50", cy: "62", r: "3.6", fill: url("heart") }),
+    el(
+      doc,
+      "g",
+      { "clip-path": url("below-top") },
+      el(doc, "path", { d: LOGO.glass, fill: url("top-light") }),
+    ),
+  );
   box.append(svg);
   return box;
 }

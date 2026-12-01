@@ -1,6 +1,6 @@
 {
   "default": "lockra.svg",
-  "bg_color": "#5B6BFF",
+  "bg_color": "#C9DCF8",
   "android_bg": "lockra-background.svg",
   "android_fg": "lockra-foreground.svg",
   "android_monochrome": "lockra-monochrome.svg"

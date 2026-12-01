@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { type CodeView, type EntryView } from "@lockra/shared";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,7 +9,7 @@ import { CountdownRing, remaining } from "./CountdownRing";
 import { DropZone } from "./DropZone";
 import { EntryAvatar, autoColor, initial } from "./EntryAvatar";
 import { EntryRow } from "./EntryRow";
-import { Logo } from "./Logo";
+import { LOGO_PATHS, Logo } from "./Logo";
 import { OtpCode } from "./OtpCode";
 import { PasswordField, passwordStrength } from "./PasswordField";
 import { QrView } from "./QrView";
@@ -48,25 +50,81 @@ function code(overrides: Partial<CodeView> = {}): CodeView {
 }
 
 describe("Logo", () => {
-  it("sits on the theme's card, not on a dark square: the padlock in the theme's ink and blue", () => {
-    // User choice 2026-10-11 (option B, Penpot 「00 · Logo」): the navy tile looked like a hole in
-    // 澄空 and 墨白. The plate is the theme's surface with its edge and depth; the colours are tokens.
-    const { rerender } = render(<Logo size={28} />);
+  it("is the app icon's glass lock on the theme's card, in the theme's logo colours", () => {
+    // 晶核 · 澄空 (the owner's choice 2026-12-01): the app icon's drawing without its tile. The plate
+    // is the theme's surface with its edge and depth (option B of 2026-10-11 still); the colours are
+    // tokens.
+    const { rerender } = render(<Logo size={48} />);
     const logo = screen.getByTestId("app-logo");
     expect(logo.tagName).toBe("SPAN");
     expect(logo).toHaveClass("bg-surface", "hairline", "panel", "rounded-[22%]");
-    expect([logo.style.width, logo.style.height]).toEqual(["28px", "28px"]);
+    expect([logo.style.width, logo.style.height]).toEqual(["48px", "48px"]);
     expect(logo).toHaveAttribute("aria-hidden", "true");
-    const svg = logo.querySelector("svg");
-    expect(svg?.querySelector("path")).toHaveClass("stroke-fg");
-    expect(svg?.querySelector("rect")).toHaveClass("fill-[var(--logo-body)]");
-    const dots = svg?.querySelectorAll("circle") ?? [];
-    expect(dots).toHaveLength(3);
-    for (const dot of dots) expect(dot).toHaveClass("fill-[var(--logo-dots)]");
-    // No colour of its own any more.
+    const part = (name: string) => logo.querySelector(`[data-part="${name}"]`);
+    expect(part("shackle")).toHaveAttribute("d", LOGO_PATHS.shackle);
+    expect(part("shackle")).toHaveClass("stroke-logo-blue");
+    expect(part("glass")).toHaveAttribute("d", LOGO_PATHS.glass);
+    expect(part("glass")).toHaveClass("fill-logo-glass");
+    expect(part("legs")).toHaveAttribute("d", LOGO_PATHS.shackle);
+    expect(part("rim")).toHaveClass("stroke-logo-blue");
+    expect(part("core")).toHaveClass("fill-logo-blue");
+    expect(part("heart")).toBeInTheDocument();
+    // No colour of its own.
     expect(logo.outerHTML).not.toMatch(/#[0-9a-f]{6}/i);
     rerender(<Logo size={48} label="Lockra" />);
     expect(screen.getByRole("img", { name: "Lockra" })).toBe(screen.getByTestId("app-logo"));
+  });
+
+  it("keeps the glass's edge and the core readable at 28 px and below", () => {
+    // Review 2026-12-01: at 24 px in 澄空 the edge showed 0.3 px and the white-hearted core faded
+    // into the glass (1.6:1). Small, the edge is one CSS pixel (the drawing is size - 2 px wide inside
+    // the card's edge) and the core takes
+    // `--logo-light-small` (the blue itself on the light themes).
+    const { container } = render(
+      <>
+        <Logo size={24} />
+        <Logo size={28} />
+        <Logo size={56} />
+      </>,
+    );
+    const [s24, s28, s56] = [...container.querySelectorAll("svg")];
+    const rim = (svg: Element | undefined) => svg?.querySelector('[data-part="rim"]');
+    const heart = (svg: Element | undefined) => svg?.querySelector('[data-part="heart-light"]');
+    expect(rim(s24)).toHaveAttribute("stroke-width", "9.09");
+    expect(rim(s24)).toHaveAttribute("stroke-opacity", "0.85");
+    expect(rim(s28)).toHaveAttribute("stroke-width", "7.69");
+    expect(rim(s56)).toHaveAttribute("stroke-width", "2.6");
+    expect(rim(s56)).toHaveAttribute("stroke-opacity", "0.55");
+    expect(heart(s24)).toHaveClass("text-logo-light-small");
+    expect(heart(s28)).toHaveClass("text-logo-light-small");
+    expect(heart(s56)).toHaveClass("text-logo-light");
+  });
+
+  it("gives every instance its own clip and gradient ids", () => {
+    const { container } = render(
+      <>
+        <Logo size={28} />
+        <Logo size={28} />
+      </>,
+    );
+    const svgs = [...container.querySelectorAll("svg")];
+    const ids = svgs.map((svg) => [...svg.querySelectorAll("[id]")].map((e) => e.id));
+    expect(ids[0]?.length).toBeGreaterThan(0);
+    expect(ids[0]?.filter((id) => ids[1]?.includes(id))).toEqual([]);
+    for (const [i, svg] of svgs.entries()) {
+      const refs = [...svg.outerHTML.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]);
+      expect(refs.length).toBeGreaterThan(0);
+      for (const ref of refs) expect(ids[i], `reference ${ref}`).toContain(ref);
+    }
+  });
+
+  it("draws the app icon's lock", () => {
+    const icon = readFileSync(
+      resolve(__dirname, "../../../../apps/desktop/src-tauri/icons/icon.svg"),
+      "utf8",
+    );
+    for (const [name, d] of Object.entries(LOGO_PATHS))
+      expect(icon, `path ${name}`).toContain(`d="${d}"`);
   });
 });
 

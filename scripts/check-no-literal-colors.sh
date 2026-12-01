@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # No colour literal in a component: every colour comes from packages/ui/src/tokens.css through the
 # Tailwind utilities (DESIGN.md §1); the in-app logo too, since it sits on the theme's card (its
-# colours are `--logo-body` / `--logo-dots`). The browser extension's pages count too, its plain
+# colours are the theme's `--logo-*` roles). The browser extension's pages count too, its plain
 # TypeScript ones included (the inline frame draws its DOM by hand). Test files are skipped (they
 # assert on token values).
 set -uo pipefail

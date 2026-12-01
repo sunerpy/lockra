@@ -1,15 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
-  <!-- One colour (the launcher tints it); the code's three dots are cut out of the lock. -->
-  <defs>
-    <mask id="dots">
-      <rect width="100" height="100" fill="#fff"/>
-      <circle cx="38" cy="61.5" r="4.2" fill="#000"/>
-      <circle cx="50" cy="61.5" r="4.2" fill="#000"/>
-      <circle cx="62" cy="61.5" r="4.2" fill="#000"/>
-    </mask>
-  </defs>
-  <g transform="translate(50 50) scale(0.8) translate(-50 -50)">
-    <path d="M37 45 V36 A13 13 0 0 1 63 36 V45" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
-    <rect x="26" y="43" width="48" height="37" rx="9" fill="#fff" mask="url(#dots)"/>
+  <!-- One colour (the launcher tints it): shackle and glass, the core cut out of the glass (a reversed
+       subpath, so it cuts under the nonzero rule in every renderer). Placed as the foreground. -->
+  <g transform="translate(50 50) scale(0.68) translate(-50 -49.88)">
+    <path d="M31.25 49 V33.5 C31.25 20.23 32.73 18.75 46 18.75 H54 C67.28 18.75 68.75 20.23 68.75 33.5 V49 H59.25 V33.5 C59.25 28.77 58.73 28.25 54 28.25 H46 C41.27 28.25 40.75 28.77 40.75 33.5 V49 Z" fill="#FFFFFF"/>
+    <path d="M39 43 H61 C75.4 43 77 44.6 77 59 V65 C77 79.4 75.4 81 61 81 H39 C24.6 81 23 79.4 23 65 V59 C23 44.6 24.6 43 39 43 Z M43.5 62 A6.5 6.5 0 1 0 56.5 62 A6.5 6.5 0 1 0 43.5 62 Z" fill="#FFFFFF"/>
   </g>
 </svg>

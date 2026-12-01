@@ -122,7 +122,41 @@ the `hairline` utility was emitted after Tailwind's colour utilities and its `bo
 `hairline` now lives in the components layer, under every utility (`theme.test.ts`; in the built
 stylesheet `.hairline` is in `@layer components`, `.border-danger` in `@layer utilities`).
 
-## The logo (2026-10-11)
+## The logo: 晶核 · 澄空 (2026-12-01)
+
+The owner: 「重新设计一个 logo，不要这种紫色，设计一个更现代化富有科技感和特色的 logo」. Four directions
+were drawn (秒环, 码眼, L 锁, 晶核; review sheets in `lockra-design/2026-12-01-logo` outside the
+repository); the owner picked **晶核 in its 澄空 palette**, asked to see it refined first, then
+approved the refined set and Apple's grid for the macOS icon. Two independent reviews (production QA,
+art direction) shaped the refinement: the core lights itself (white at its centre), the legs show
+through the glass, a soft contact shadow, the shackle's top edge on whole pixels at 16, 32 and 48 px.
+
+- Sources: `scripts/logo/sources.py` writes `icon.svg`, `tray.svg`, `tray-template.svg`, the Android
+  layers and the site's `lockra-logo.svg` from one geometry; every colour has a hue of 210–218°.
+- Desktop: `scripts/build-icons.sh` derives every size from `icon.svg`, except `icon.icns`, made from a
+  macOS master on Apple's grid (the tile 824 px in the 1024 canvas, cut to a superellipse close to
+  Apple's squircle, no shadow of its own), so the Dock shows it as large as its neighbours (the old
+  full-bleed tile was 24 % wider). Not seen on a Mac yet: macOS 26 puts icons it finds off its shape
+  on a grey plate, so check the Dock and Finder once on macOS 15 and 26. The extension's
+  `icon-128` keeps Chrome's 16 px transparent margin; 16, 32 and 48 stay full bleed.
+- Tray: one azure (`#2B7BF2`: 3.63:1 on Windows' light taskbar, 4.05:1 on its dark one, 3.03:1 on
+  KDE's dark panel) with a white core (4.02:1); the macOS template cuts the core out. The glyph's top
+  and bottom edges sit on whole pixels at 16, 32, 48 and 64 px, and at 36 px for the template.
+- Android: the lock at 0.68 in the 108 dp canvas (two thirds of the visible 72 dp), the themed icon's
+  core cut out (a reversed subpath: it cuts in cairosvg and in resvg, which `tauri icon` uses).
+- Inside the app: `Logo` and the extension's `logo()` draw the icon's lock on the theme's card with
+  per-theme `--logo-*` palette roles (`theme.test.ts`: the blue reads 3:1 on the card and on the
+  glass, hue 205–225°, no accent block touches them); every instance has its own ids; at 28 px and
+  below the edge is one CSS pixel and the core solid blue on the light themes.
+- Screenshots taken again: `make smoke-desktop`, `make showcase`, `make smoke-update` and the site's
+  desktop pages (`make site-screens`); the site's `devices-*` and `phones-*` composites show no logo
+  (the phone covers the sidebar) and were kept.
+- Not changed here: the site's one-minute tour (`tour-<lang>.mp4` and its poster
+  `tour-<lang>-light.webp`, recorded outside the repository; it needs recording again), firlab's
+  catalogue icon and og image, the Google Play and Edge Add-ons listings' icons and graphics, and the
+  README's recorded demo; all still show the old mark.
+
+## The logo (2026-10-11, replaced on 2026-12-01)
 
 The owner found the near-black tile of the mark out of place in the new themes and chose two of
 five treatments drawn in Penpot (「Lockra 界面方向」 › 「00 · Logo」: E today's tile, A the primary

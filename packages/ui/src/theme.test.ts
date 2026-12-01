@@ -59,6 +59,10 @@ const ROLES = [
   "scrim",
   "qrPlate",
   "mark",
+  "logoBlue",
+  "logoGlass",
+  "logoLight",
+  "logoLightSmall",
 ];
 
 function kebab(role: string): string {
@@ -100,8 +104,6 @@ const STRUCTURE = [
   "tile-hover-edge",
   "row-pill-bg",
   "row-pill-fg",
-  "logo-body",
-  "logo-dots",
   "chip-on-bg",
   "chip-on-fg",
 ];
@@ -155,13 +157,6 @@ describe("tokens.css", () => {
     expect(classic).toContain("--row-pill-bg: var(--accent-soft);");
     expect(themeBlock("paper")).toContain("--row-pill-bg: var(--fg);");
     expect(themeBlock("paper_night")).toContain("--row-pill-fg: var(--surface);");
-    // The logo's padlock stays the brand's blue whatever the accent (the theme's own blue), its
-    // dots white.
-    expect(classic).toContain("--logo-body: #339cff;");
-    expect(themeBlock("glass")).toContain("--logo-body: #3d7bff;");
-    expect(themeBlock("paper")).toContain("--logo-body: #2142ff;");
-    for (const id of ["glass", "glass_night", "paper", "paper_night"])
-      expect(themeBlock(id), `logo dots in ${id}`).toContain("--logo-dots: #ffffff;");
     expect(classic).toContain("--tile-hover-edge: var(--edge);");
     // A copied card keeps the classic card and says it in an accent pill.
     expect(classic).toContain("--tile-copied-bg: var(--surface-fill);");
@@ -259,6 +254,45 @@ function contrast(a: string, b: string): number {
   const [la, lb] = [luminance(a), luminance(b)];
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+
+function hue(color: string): number {
+  const channel = (i: number) => Number.parseInt(color.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+  const [r, g, b] = [channel(0), channel(1), channel(2)];
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return Number.NaN;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+describe("the logo's colours (晶核 · 澄空, the owner's choice 2026-12-01)", () => {
+  it.each([...THEME_IDS])(
+    "in %s: the theme's own blue, never violet, its glass and a white light",
+    (id) => {
+      const block = themeBlock(id);
+      const blue = roleIn(block, "logoBlue") ?? "";
+      const glass = roleIn(block, "logoGlass") ?? "";
+      // The shackle reads on the theme's card, the core on the glass.
+      expect(
+        contrast(blue, roleIn(block, "surface") ?? ""),
+        `${id} shackle on the card`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(contrast(blue, glass), `${id} core on the glass`).toBeGreaterThanOrEqual(3);
+      // Blue with no violet cast: the owner asked for no purple (the old 墨白 blues were 231° and 229°).
+      expect(hue(blue), `${id} logo blue ${blue}`).toBeGreaterThanOrEqual(205);
+      expect(hue(blue), `${id} logo blue ${blue}`).toBeLessThanOrEqual(225);
+      expect(roleIn(block, "logoLight")).toBe("#ffffff");
+      // At 28 px and below the core is solid blue on a light card, white-hearted on a dark one.
+      expect(roleIn(block, "logoLightSmall")).toBe(isDarkTheme(id) ? "#ffffff" : blue);
+    },
+  );
+
+  it("stay the theme's whatever accent is chosen", () => {
+    const accentBlocks = [...tokens.matchAll(/\[data-accent="[a-z]+"\][^{]*\{([^}]*)\}/g)];
+    expect(accentBlocks.length).toBeGreaterThan(0);
+    for (const [, body] of accentBlocks) expect(body).not.toContain("--logo-");
+  });
+});
 
 describe("accent colours (Codex's blue, ChatGPT's accent choices)", () => {
   it("the blue themes default to Codex's #339cff; the warm theme keeps its own accent", () => {

@@ -51,6 +51,13 @@
   --scrim: #1b1d22;
   --qr-plate: #ffffff;
   --mark: #fff1b8;
+  /* The in-app logo (晶核 · 澄空, Logo.tsx): the shackle, the glass's edge and the core in the theme's own
+   * blue (no violet, whatever the accent), the glass tinted for the card, the core's white light; at
+   * 28 px and below the core is solid blue on a light card (`--logo-light-small`). */
+  --logo-blue: #2160ff;
+  --logo-glass: #dfe7f6;
+  --logo-light: #ffffff;
+  --logo-light-small: #2160ff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #fbdfe0;
   --tag-red-text: #95181c;
@@ -115,6 +122,10 @@
   --scrim: #000000;
   --qr-plate: #ffffff;
   --mark: #3b3418;
+  --logo-blue: #4d94ff;
+  --logo-glass: #252b37;
+  --logo-light: #ffffff;
+  --logo-light-small: #ffffff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #4c1f21;
   --tag-red-text: #f0898c;
@@ -179,6 +190,10 @@
   --scrim: #2a2521;
   --qr-plate: #ffffff;
   --mark: #f6ebb8;
+  --logo-blue: #2160ff;
+  --logo-glass: #e4e6ea;
+  --logo-light: #ffffff;
+  --logo-light-small: #2160ff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #f0d0d2;
   --tag-red-text: #861d21;
@@ -243,6 +258,10 @@
   --scrim: #000000;
   --qr-plate: #ffffff;
   --mark: #3d3826;
+  --logo-blue: #5c9dff;
+  --logo-glass: #3a4150;
+  --logo-light: #ffffff;
+  --logo-light-small: #ffffff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #6a393b;
   --tag-red-text: #f3babc;
@@ -304,8 +323,6 @@
   --tile-hover-edge: var(--edge);
   --row-pill-bg: var(--accent-soft);
   --row-pill-fg: var(--accent-text);
-  --logo-body: #339cff;
-  --logo-dots: #ffffff;
   /* The filter chip that is on (the codes page): the accent's tint, white glass or ink. */
   --chip-on-bg: var(--accent-soft);
   --chip-on-fg: var(--accent-text);
@@ -350,6 +367,10 @@
   --scrim: #151826;
   --qr-plate: #ffffff;
   --mark: #fff1b8;
+  --logo-blue: #3d7bff;
+  --logo-glass: #d8e6fd;
+  --logo-light: #ffffff;
+  --logo-light-small: #3d7bff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #fbdfe0;
   --tag-red-text: #95181c;
@@ -406,8 +427,6 @@
   --tile-hover-edge: var(--edge);
   --row-pill-bg: var(--accent-soft);
   --row-pill-fg: var(--accent-text);
-  --logo-body: #3d7bff;
-  --logo-dots: #ffffff;
   /* The filter chip that is on (the codes page): the accent's tint, white glass or ink. */
   --chip-on-bg: var(--nav-active);
   --chip-on-fg: var(--fg);
@@ -452,6 +471,10 @@
   --scrim: #000000;
   --qr-plate: #ffffff;
   --mark: #5a4a12;
+  --logo-blue: #6e9bff;
+  --logo-glass: #243258;
+  --logo-light: #ffffff;
+  --logo-light-small: #ffffff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #4c1f21;
   --tag-red-text: #f0898c;
@@ -508,8 +531,6 @@
   --tile-hover-edge: var(--edge);
   --row-pill-bg: var(--accent-soft);
   --row-pill-fg: var(--accent-text);
-  --logo-body: #6e9bff;
-  --logo-dots: #ffffff;
   /* The filter chip that is on (the codes page): the accent's tint, white glass or ink. */
   --chip-on-bg: var(--nav-active);
   --chip-on-fg: var(--fg);
@@ -554,6 +575,10 @@
   --scrim: #111111;
   --qr-plate: #ffffff;
   --mark: #fff1b8;
+  --logo-blue: #2160ff;
+  --logo-glass: #dfe7f6;
+  --logo-light: #ffffff;
+  --logo-light-small: #2160ff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #fbdfe0;
   --tag-red-text: #95181c;
@@ -606,8 +631,6 @@
   --tile-hover-edge: var(--fg);
   --row-pill-bg: var(--fg);
   --row-pill-fg: var(--surface);
-  --logo-body: #2142ff;
-  --logo-dots: #ffffff;
   /* The filter chip that is on (the codes page): the accent's tint, white glass or ink. */
   --chip-on-bg: var(--primary);
   --chip-on-fg: var(--primary-fg);
@@ -652,6 +675,10 @@
   --scrim: #000000;
   --qr-plate: #ffffff;
   --mark: #4a4012;
+  --logo-blue: #6e9bff;
+  --logo-glass: #2c2f37;
+  --logo-light: #ffffff;
+  --logo-light-small: #ffffff;
   /* Account colours (DESIGN.md): a soft fill and its text, 4.5:1 or more. */
   --tag-red: #4c1f21;
   --tag-red-text: #f0898c;
@@ -704,8 +731,6 @@
   --tile-hover-edge: var(--fg);
   --row-pill-bg: var(--fg);
   --row-pill-fg: var(--surface);
-  --logo-body: #8fa3ff;
-  --logo-dots: #ffffff;
   /* The filter chip that is on (the codes page): the accent's tint, white glass or ink. */
   --chip-on-bg: var(--primary);
   --chip-on-fg: var(--primary-fg);
@@ -1260,6 +1285,10 @@
   /* The QR code's own quiet zone: white in every theme, phones read dark-on-light codes best. */
   --color-qr-plate: var(--qr-plate);
   --color-mark: var(--mark);
+  --color-logo-blue: var(--logo-blue);
+  --color-logo-glass: var(--logo-glass);
+  --color-logo-light: var(--logo-light);
+  --color-logo-light-small: var(--logo-light-small);
   /* An account's colour, as `data-tag` sets it (bg-tag-bg, text-tag-fg). */
   --color-tag-bg: var(--tag-bg);
   --color-tag-fg: var(--tag-fg);
