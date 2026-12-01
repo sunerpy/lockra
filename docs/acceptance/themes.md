@@ -154,7 +154,9 @@ through the glass, a soft contact shadow, the shackle's top edge on whole pixels
 - Not changed here: the site's one-minute tour (`tour-<lang>.mp4` and its poster
   `tour-<lang>-light.webp`, recorded outside the repository; it needs recording again), firlab's
   catalogue icon and og image, the Google Play and Edge Add-ons listings' icons and graphics, and the
-  README's recorded demo; all still show the old mark.
+  README's recorded demo; all still show the old mark. Since then (the same day): firlab's icon and
+  og image (firlab #169) and the tour's title card and poster (the owner's choice: those only; the
+  footage keeps the old mark, docs/site/README.md "Recordings").
 
 ## The logo (2026-10-11, replaced on 2026-12-01)
 
