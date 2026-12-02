@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.2](https://github.com/sunerpy/lockra/compare/v0.18.1...v0.18.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** snow 升到 0.10.3，修复 RUSTSEC-2026-0626 ([#235](https://github.com/sunerpy/lockra/issues/235)) ([723393d](https://github.com/sunerpy/lockra/commit/723393d50d62e32509bc30aa066978aaa715d63e))
+* **extension:** 后台重新启动或扩展更新后，网页无需刷新即可弹出填充菜单 ([#234](https://github.com/sunerpy/lockra/issues/234)) ([a5c3e9b](https://github.com/sunerpy/lockra/commit/a5c3e9bf0167df1b9b86d21cfee648d57475e70e))
+
 ## [0.18.1](https://github.com/sunerpy/lockra/compare/v0.18.0...v0.18.1) (2026-12-01)
 
 
