@@ -83,6 +83,9 @@ const SEARCH_FROM = 2;
 const ONE_TIME_CODE = /^\d{6,8}$/;
 /** The right-click menu's item that scans the page for a QR code. */
 const SCAN_MENU = "lockra-scan-qr";
+/** How long after the background put the content script in an open page that page's start counts
+ *  as the injection's (it comes at once): a page loaded later is one that loaded. */
+const INJECTED_MS = 10_000;
 /** The least time between two of a scanned account's codes asked for its card: a page's QR code
  *  may give a time step of a second, and the card must not wear out the extension's requests. */
 const MIN_REFRESH_MS = 5_000;
@@ -194,6 +197,14 @@ export class Controller {
   private policy: Policy | null = null;
   private paused = false;
   private access = false;
+  /** The site access, read as the background starts: a page whose message started it is answered
+   *  once it is known. */
+  private accessRead: Promise<void> = Promise.resolve();
+  /** The last sync of the site access: the next one starts after it (`syncAccess`). */
+  private accessSynced: Promise<void> = Promise.resolve();
+  /** The tabs `injectOpenPages` put the content script in, and when: their pages did not load, so
+   *  nothing is filled as a page loads. */
+  private readonly injected = new Map<number, number>();
   private unlockAsked = false;
   private shortcut = "";
   private lastSession: ConnectionView["session"] = "none";
@@ -227,16 +238,23 @@ export class Controller {
     api.contextMenus.onClicked.addListener((info, tab) => {
       if (info.menuItemId === SCAN_MENU) this.scanByUser(tab);
     });
-    api.permissions.onAdded.addListener(() => void this.syncAccess(true));
+    // Site access granted: the pages open now get the content script too.
+    api.permissions.onAdded.addListener(
+      (added) => void this.syncAccess(true, (added.origins?.length ?? 0) > 0),
+    );
     api.permissions.onRemoved.addListener(() => void this.syncAccess(true));
     api.runtime.onStartup.addListener(() => void this.syncAccess(true));
-    // Registered content scripts do not survive an update (Firefox): register them again.
-    api.runtime.onInstalled.addListener(() => void this.syncAccess(true));
+    // Registered content scripts do not survive an update (Firefox): register them again. Chromium
+    // leaves the old copy's script in the pages open, cut off from the extension: they get this
+    // one's. Firefox keeps the old copy's script and its background running (Firefox 158), the
+    // frames that script opens blank: a second script there would sit beside it, so none goes in.
+    api.runtime.onInstalled.addListener(() => void this.syncAccess(true, TARGET === "chromium"));
     // Nor do the menu's items in Firefox; in Chromium they would be made twice.
     api.runtime.onStartup.addListener(() => void this.createMenu());
     api.runtime.onInstalled.addListener(() => void this.createMenu());
     api.tabs.onRemoved.addListener((tabId) => {
       this.memory.forget(tabId);
+      this.injected.delete(tabId);
       this.stopScanTimer(tabId);
       for (const frame of this.frames.inTab(tabId)) this.frames.close(frame.token);
     });
@@ -244,7 +262,7 @@ export class Controller {
     api.tabs.onActivated.addListener(({ tabId }) => void this.scanLooked(tabId));
     this.connection.subscribe((view) => this.onView(view));
     this.connection.onLocked(() => void this.locked());
-    void this.syncAccess(false);
+    this.accessRead = this.syncAccess(false).catch(() => undefined);
     void this.readShortcut();
     void this.checkUpdate(true);
   }
@@ -301,13 +319,18 @@ export class Controller {
 
   private async contentStart(sender: MessageSender, top: boolean): Promise<StartAnswer> {
     this.connection.ensure(true);
+    // The page that woke the background up asks before it has read its site access; told none,
+    // the page's content script would listen to nothing until the page loads again.
+    await this.accessRead;
     const tabId = sender.tab?.id ?? -1;
     const isTop = top && sender.frameId === 0;
+    const loaded = !(isTop && this.tookInjection(tabId));
     const answer: StartAnswer = {
       features: this.access,
       otp: this.memory.codeDue(tabId) !== null && (this.policy?.fill_otp ?? true),
-      pageLoad:
-        isTop && this.policy?.on_page_load === true && this.connection.view.session === "open",
+      // Not known yet as the background starts (no policy read, no session): the page asks, and
+      // `pageLoad` waits for the session and the app's answer.
+      pageLoad: isTop && loaded && this.policy?.on_page_load !== false,
       prompt: null,
       nextStep: this.memory.step(tabId) !== null,
     };
@@ -334,10 +357,7 @@ export class Controller {
       return this.codeMenu(frame, message);
     }
     // In-page help only with a session; the popup says what is missing otherwise.
-    if (this.connection.view.session !== "open") {
-      this.connection.ensure(true);
-      return none;
-    }
+    if (!(await this.session())) return none;
     if (message.form === "signup") {
       if (!(await this.opensNow(message))) return { token: null, mark: true };
       return this.openSignup(frame, message.signup);
@@ -359,6 +379,15 @@ export class Controller {
       trigger: "inline_menu",
     });
     return { token: opened.token, side: await this.menuSide() };
+  }
+
+  /** Whether a session with Lockra is open for a field's focus, waiting a moment for one that is
+   *  opening: the page's message may have started the background, whose session comes after, and
+   *  a field the page focused as it loaded asks only once. */
+  private async session(): Promise<boolean> {
+    if (this.connection.view.session === "open") return true;
+    this.connection.ensure(true);
+    return this.connection.sessionReady();
   }
 
   /** The menu opens now: the user clicked the field's mark, or it opens as a field gets the focus
@@ -473,10 +502,7 @@ export class Controller {
     message: Extract<ContentMessage, { kind: "content.focus" }>,
   ): Promise<FocusAnswer> {
     const none: FocusAnswer = { token: null };
-    if (this.connection.view.session !== "open") {
-      this.connection.ensure(true);
-      return none;
-    }
+    if (!(await this.session())) return none;
     const answer = await this.query(frame);
     if (!answer || answer.never_fill) return none;
     const items = answer.items.filter((item) => item.has_totp);
@@ -520,9 +546,9 @@ export class Controller {
   }
 
   private async pageLoad(sender: MessageSender): Promise<null> {
-    if (this.policy?.on_page_load !== true) return null;
+    if (this.policy?.on_page_load === false) return null;
     const frame = await this.frameOf(sender);
-    if (!frame || frame.frameId !== 0) return null;
+    if (!frame || frame.frameId !== 0 || !(await this.session())) return null;
     const answer = await this.query(frame);
     // The app checks every condition again; one match is the first of them.
     if (!answer || answer.items.length !== 1 || !answer.policy.on_page_load) return null;
@@ -2134,7 +2160,17 @@ export class Controller {
     }
   }
 
-  private async syncAccess(refresh: boolean): Promise<void> {
+  /** Register or unregister the content script to match the site access; `pages`: with it, put it
+   *  in the pages open now as well, which the browser leaves without it (they loaded before the
+   *  access was granted, or with the copy of the extension before this one). One sync after the
+   *  other: two at once (the start's and an update's) would both register it, and one would fail. */
+  private syncAccess(refresh: boolean, pages = false): Promise<void> {
+    const sync = this.accessSynced.then(() => this.syncAccessNow(refresh, pages));
+    this.accessSynced = sync.catch(() => undefined);
+    return sync;
+  }
+
+  private async syncAccessNow(refresh: boolean, pages: boolean): Promise<void> {
     let access: boolean;
     try {
       access = await syncContentScript(this.api);
@@ -2144,7 +2180,31 @@ export class Controller {
     const changed = access !== this.access;
     this.access = access;
     if (changed && refresh) this.connection.refreshHello();
+    if (access && pages) void this.injectOpenPages();
     if (changed) await this.postAll();
+  }
+
+  /** The content script in every frame of the pages open now. A frame that runs it keeps the one it
+   *  has (main.ts); a tab the browser refuses it (an error page, one it discarded) does without. */
+  private async injectOpenPages(): Promise<void> {
+    const tabs = await this.api.tabs.query({}).catch((): Tab[] => []);
+    await Promise.all(
+      tabs.map(async ({ id, url }) => {
+        if (id === undefined || !webUrl(url)) return;
+        this.injected.set(id, this.deps.clock.now());
+        await this.api.scripting
+          .executeScript({ target: { tabId: id, allFrames: true }, files: ["content.js"] })
+          .catch(() => this.injected.delete(id));
+      }),
+    );
+  }
+
+  /** Whether the page whose start this is got the content script from `injectOpenPages` moments
+   *  ago, rather than loading: once per injection. */
+  private tookInjection(tabId: number): boolean {
+    const at = this.injected.get(tabId);
+    this.injected.delete(tabId);
+    return at !== undefined && this.deps.clock.now() - at < INJECTED_MS;
   }
 
   private async readShortcut(): Promise<void> {

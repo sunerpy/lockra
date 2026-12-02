@@ -222,9 +222,11 @@ export class FakeBrowser implements BrowserApi {
   };
 
   tabs = {
-    query: async (query: { windowId?: number } = {}) =>
+    query: async (query: { active?: boolean; windowId?: number } = {}) =>
       this.openTabs.filter(
-        (tab) => tab.active && (query.windowId === undefined || tab.windowId === query.windowId),
+        (tab) =>
+          (query.active === undefined || tab.active === query.active) &&
+          (query.windowId === undefined || tab.windowId === query.windowId),
       ),
     get: async (tabId: number) => {
       const tab = this.openTabs.find((t) => t.id === tabId);

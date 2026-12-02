@@ -73,13 +73,18 @@ function queryAnswer(items: unknown[], change: Record<string, unknown> = {}) {
   };
 }
 
-/** `folder`: the version in Lockra's folder, when the extension was loaded from it; `codec`: what
- *  draws a scan's capture smaller (the browser's own otherwise). */
-async function setup(options: { folder?: string; codec?: Codec } = {}) {
-  const app = await FakeApp.start();
-  const browser = new FakeBrowser();
-  const clock = new ManualClock();
-  const keys = new MemoryKeys();
+interface Parts {
+  app: FakeApp;
+  browser: FakeBrowser;
+  clock: ManualClock;
+  keys: MemoryKeys;
+  /** The version in Lockra's folder, when the extension was loaded from it. */
+  folder: { version: string | undefined };
+}
+
+/** background.js as the browser runs it (main.ts): its connection to Lockra and its controller,
+ *  listening at once. */
+function startBackground({ app, browser, clock, keys, folder }: Parts, codec?: Codec) {
   const connection = new Connection({
     connectNative: app.connect,
     keys,
@@ -92,7 +97,6 @@ async function setup(options: { folder?: string; codec?: Codec } = {}) {
       page_access: browser.granted,
     }),
   });
-  const folder = { version: options.folder };
   const update = new SelfUpdate({
     api: browser,
     loaded: "0.10.0",
@@ -107,10 +111,25 @@ async function setup(options: { folder?: string; codec?: Codec } = {}) {
     clock,
     extensionVersion: "0.10.0",
     update,
-    ...(options.codec ? { codec: options.codec } : {}),
+    ...(codec ? { codec } : {}),
   });
   controller.install();
   connection.start();
+  return { connection, controller };
+}
+
+/** `folder`: the version in Lockra's folder, when the extension was loaded from it; `codec`: what
+ *  draws a scan's capture smaller (the browser's own otherwise). */
+async function setup(options: { folder?: string; codec?: Codec } = {}) {
+  const app = await FakeApp.start();
+  const browser = new FakeBrowser();
+  const clock = new ManualClock();
+  const keys = new MemoryKeys();
+  const folder = { version: options.folder };
+  const { connection, controller } = startBackground(
+    { app, browser, clock, keys, folder },
+    options.codec,
+  );
   await vi.waitFor(() => expect(connection.view.link).toBe("ready"));
   await connection.pair();
   await vi.waitFor(() => expect(connection.view.pairing.stage).toBe("waiting"));
@@ -1826,6 +1845,224 @@ describe("site access", () => {
     browser.registered = [];
     browser.runtime.onInstalled.emit({ reason: "update" });
     await vi.waitFor(() => expect(browser.registered).toHaveLength(1));
+  });
+});
+
+/** The browser stopped the background (thirty seconds without an event, or the browser quit) and
+ *  the next event starts background.js again: what it held went, its listeners and its timers too
+ *  (the new one runs on a clock of its own); the browser, Lockra and the pairing stay. */
+function restart(context: Context, clock = new ManualClock()) {
+  const { browser } = context;
+  for (const event of [
+    browser.runtime.onMessage,
+    browser.runtime.onConnect,
+    browser.runtime.onStartup,
+    browser.runtime.onInstalled,
+    browser.permissions.onAdded,
+    browser.permissions.onRemoved,
+    browser.tabs.onRemoved,
+    browser.tabs.onActivated,
+    browser.commands.onCommand,
+    browser.contextMenus.onClicked,
+  ])
+    event.listeners = [];
+  return { clock, ...startBackground({ ...context, clock }) };
+}
+
+describe("a background the browser started again", () => {
+  it("regression: tells the page whose message started it that the extension has site access", async () => {
+    // 2026-12-02, the user: some pages showed no menu until they were loaded again. The browser
+    // stops the background after thirty seconds without an event; a page that loads then starts
+    // it again with its content.start, which the background answered before it had read its site
+    // access: `features: false`, and the page's content script listened to nothing for as long as
+    // the page stayed (Chrome for Testing 155: every page loaded as the worker woke up).
+    const context = await setup();
+    context.browser.granted = true;
+    restart(context);
+    expect(await context.browser.fromContent({ kind: "content.start", top: true })).toMatchObject({
+      features: true,
+    });
+  });
+
+  it.each(["login", "otp"] as const)(
+    "regression: opens the menu of a %s field focused as it starts, once its session with Lockra is open",
+    async (form) => {
+      // The same pages, with a field the page focused itself (`autofocus`): the content script
+      // asks for it as it starts, before the new background's session with Lockra is open. The
+      // answer was nothing, and a field that keeps the focus does not ask again.
+      const context = await setup();
+      context.browser.granted = true;
+      const { connection } = restart(context);
+      expect(connection.view.session).toBe("none");
+      const answer = (await context.browser.fromContent({ kind: "content.focus", form })) as {
+        token: string | null;
+      };
+      expect(answer.token).toMatch(/^[0-9a-f]{32}$/);
+      expect(connection.view.session).toBe("open");
+    },
+  );
+
+  it("waits five seconds at most for a session that does not open", async () => {
+    const context = await setup();
+    const { app } = context;
+    // Lockra answers the hello, never the handshake.
+    const receive = app.receive.bind(app);
+    app.receive = (raw) => {
+      if (raw.t !== "hs") receive(raw);
+    };
+    const { connection, clock } = restart(context);
+    await vi.waitFor(() => expect(connection.view.session).toBe("handshake"));
+    let answer: unknown;
+    void context.browser
+      .fromContent({ kind: "content.focus", form: "login" })
+      .then((value) => (answer = value));
+    await vi.waitFor(() => {
+      clock.advance(1_000);
+      expect(answer).toEqual({ token: null });
+    });
+  });
+
+  it("answers a focus with nothing at once while Lockra is locked", async () => {
+    const context = await setup();
+    await context.app.lock();
+    await vi.waitFor(() => expect(context.connection.view.session).toBe("none"));
+    expect(await context.browser.fromContent({ kind: "content.focus", form: "login" })).toEqual({
+      token: null,
+    });
+  });
+
+  it("regression: fills a page as it loads, as the policy says once its session is open", async () => {
+    // The fill as the page loads (the user's choice): a page that loaded as the background started
+    // asked before the background had read the policy or opened its session, and was told no.
+    const context = await setup();
+    const { app, browser, contentGot } = context;
+    const policy = { ...POLICY, on_page_load: true };
+    app.handlers.query = () => queryAnswer([summary(ITEM)], { policy });
+    const status = app.handlers.status;
+    app.handlers.status = async (request) => ({ ...(await status?.(request)), policy });
+    const { connection } = restart(context);
+    expect(connection.view.session).toBe("none");
+    expect(await browser.fromContent({ kind: "content.start", top: true })).toMatchObject({
+      pageLoad: true,
+    });
+    await browser.fromContent({ kind: "content.page_load" });
+    await vi.waitFor(() => expect(contentGot.some((m) => m.kind === "fill")).toBe(true));
+    expect(app.requests.findLast((r) => r.op === "fill")).toMatchObject({
+      item_id: ITEM,
+      trigger: "page_load",
+    });
+  });
+
+  it("asks a page that loads for nothing once the policy says it fills none as pages load", async () => {
+    const context = await setup();
+    const { app, browser, contentGot } = context;
+    restart(context);
+    // Until it is read, the page is asked; then not.
+    await vi.waitFor(async () =>
+      expect(await browser.fromContent({ kind: "content.start", top: true })).toMatchObject({
+        pageLoad: false,
+      }),
+    );
+    const fills = app.requests.filter((r) => r.op === "fill").length;
+    await browser.fromContent({ kind: "content.page_load" });
+    expect(app.requests.filter((r) => r.op === "fill")).toHaveLength(fills);
+    expect(contentGot.some((m) => m.kind === "fill")).toBe(false);
+  });
+});
+
+describe("the pages open as the content script comes", () => {
+  const TABS = [
+    { id: 1, url: "https://www.example.com/login", active: true, windowId: 1 },
+    { id: 2, url: "http://intranet.example/", active: false, windowId: 1 },
+    { id: 3, url: "chrome://settings/", active: false, windowId: 2 },
+    // An address the browser does not tell the extension.
+    { id: 4, active: false, windowId: 2 },
+  ];
+  const injected = (...tabIds: number[]) =>
+    tabIds.map((tabId) => ({ target: { tabId, allFrames: true }, files: ["content.js"] }));
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("regression: get it again after the extension updated or reloaded itself (Chromium)", async () => {
+    // Lockra's update reloads the extension (update.ts), as a store's update does: Chromium
+    // leaves the old content script in every open page, cut off from the extension ("Extension
+    // context invalidated", Chrome for Testing 155), and puts the new one only in pages that load
+    // after. The pages open showed no menu until they were loaded again. (Firefox keeps the old
+    // script running and gets no second one: the tests build for Chromium.)
+    const context = await setup();
+    const { browser } = context;
+    browser.granted = true;
+    browser.openTabs = TABS;
+    restart(context);
+    browser.runtime.onInstalled.emit({ reason: "update" });
+    await vi.waitFor(() => expect(browser.injected).toEqual(injected(1, 2)));
+  });
+
+  it("are not filled as a page that loads would be: they did not load", async () => {
+    // A fill as the page loads (the user's choice, off by default) is for the pages the user
+    // opens; a page open as the content script comes stays as it was.
+    const context = await setup();
+    const { browser, app } = context;
+    const status = app.handlers.status;
+    app.handlers.status = async (request) => ({
+      ...(await status?.(request)),
+      policy: { ...POLICY, on_page_load: true },
+    });
+    // Site access granted: the session starts over and reads the policy, which the popup shows.
+    const popup = browser.connectPort("lockra-popup", {
+      id: browser.runtime.id,
+      url: browser.runtime.getURL("popup.html"),
+    });
+    popup.send({ kind: "hello" });
+    browser.granted = true;
+    browser.permissions.onAdded.emit({ origins: ["<all_urls>"] });
+    await vi.waitFor(() =>
+      expect(
+        (popup.received as PopupEvent[]).findLast((e) => e.kind === "state")?.state.policy
+          ?.on_page_load,
+      ).toBe(true),
+    );
+    browser.injected = [];
+    browser.runtime.onInstalled.emit({ reason: "update" });
+    await vi.waitFor(() => expect(browser.injected).toEqual(injected(1)));
+    expect(await browser.fromContent({ kind: "content.start", top: true })).toMatchObject({
+      pageLoad: false,
+    });
+    // The tab's next page loads: it is filled as it loads.
+    expect(await browser.fromContent({ kind: "content.start", top: true })).toMatchObject({
+      pageLoad: true,
+    });
+  });
+
+  it("get it as the user grants site access, not for another permission", async () => {
+    const context = await setup();
+    const { browser } = context;
+    browser.openTabs = TABS;
+    browser.privacyGranted = true;
+    browser.permissions.onAdded.emit({ permissions: ["privacy"] });
+    await settled();
+    expect(browser.injected).toEqual([]);
+    browser.granted = true;
+    browser.permissions.onAdded.emit({ origins: ["<all_urls>"] });
+    await vi.waitFor(() => expect(browser.injected).toEqual(injected(1, 2)));
+  });
+
+  it("get nothing without site access, and a tab that refuses it holds up none of the others", async () => {
+    const context = await setup();
+    const { browser } = context;
+    browser.openTabs = TABS;
+    restart(context);
+    browser.runtime.onInstalled.emit({ reason: "update" });
+    await settled();
+    expect(browser.injected).toEqual([]);
+    // A tab the browser will not put it in (discarded, an error page) throws.
+    browser.granted = true;
+    const executeScript = browser.scripting.executeScript;
+    browser.scripting.executeScript = async (injection) => {
+      if (injection.target.tabId === 1) throw new Error("Frame with ID 0 is showing error page");
+      return executeScript(injection);
+    };
+    browser.runtime.onInstalled.emit({ reason: "update" });
+    await vi.waitFor(() => expect(browser.injected).toEqual(injected(2)));
   });
 });
 

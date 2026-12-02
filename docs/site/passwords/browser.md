@@ -79,6 +79,8 @@ Chrome, Edge and Brave never update an extension loaded unpacked, so Lockra does
 updates, it puts the new extension in its folder as it starts. The extension finds it and reloads
 itself once none of its popup, options page or menus is open, and stays paired; pages already open
 use the new extension once they are reloaded.
+<StatusTag status="building" /> Pages already open use the new extension as they are, without being
+reloaded.
 
 When the extension is older than Lockra, its popup says so and, for one that came another way, asks
 to load Lockra's folder instead. **Settings › Browser** shows each paired extension's version and
@@ -188,6 +190,11 @@ and under it only when there is no room beside it either ([Beside the field](#be
 <StatusTag status="available" /> From version 0.13.1, when a sign-in page puts the cursor in its
 field by itself as it opens (a router's, a NAS's or qBittorrent's, for example), the menu opens
 there too, without a click elsewhere and back.
+
+<StatusTag status="building" /> The menu also opens on pages that open while the browser is starting
+the extension, such as the tabs it restores as it starts, and, in Chrome, Edge and Brave, on pages
+that were open while the extension updated or reloaded: such a page no longer needs to be reloaded
+first.
 
 <StatusTag status="available" /> From version 0.12.0, a menu of two logins or more has a search box
 at its top: click into it and type part of a login's title, user name or email address, and the
@@ -556,6 +563,8 @@ no click from you. Lockra then fills only when all of these hold:
 
 Even then, codes are never filled and forms never submitted. It needs site access, and only
 **Continue…** and the master password, Touch ID or Windows Hello turn it on.
+<StatusTag status="building" /> It also fills pages that open while the browser is starting the
+extension, such as the tabs it restores as it starts.
 
 ## Site lists
 

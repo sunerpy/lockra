@@ -280,6 +280,12 @@ export class Connection {
     return this.deps.keys.pairing();
   }
 
+  /** Whether a session is open, after waiting a moment for one that is opening (as a request does);
+   *  at once when Lockra is locked, not paired or not there. */
+  async sessionReady(): Promise<boolean> {
+    return (await this.whenSession()) === null;
+  }
+
   /** A request over the session, waiting a moment for a session that is opening. */
   async request<O extends OpName>(op: Extract<Op, { op: O }>): Promise<Outcome<AnswerOf<O>>> {
     const blocked = await this.whenSession();

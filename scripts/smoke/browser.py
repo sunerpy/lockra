@@ -396,6 +396,126 @@ class Smoke:
         until("the menu to close", lambda: not self.web.menu_open(), 10)
         print("smoke: a field the page focused itself got the menu, with no click")
 
+    def cdp(self, command, params=None):
+        """A DevTools command to Chrome, in the current page (chromedriver's own endpoint)."""
+        return self.web.call("POST", self.web.s("/goog/cdp/execute"), {"cmd": command, "params": params or {}})
+
+    def in_chrome_context(self, script, *args):
+        """An async `script` in Firefox's own chrome (its privileged code), its result."""
+        self.web.call("POST", self.web.s("/moz/context"), {"context": "chrome"})
+        try:
+            return self.web.call("POST", self.web.s("/execute/async"), {"script": script, "args": list(args)})
+        finally:
+            self.web.call("POST", self.web.s("/moz/context"), {"context": "content"})
+
+    def stop_background(self):
+        """The browser stops the extension's background, as it does after thirty seconds without an
+        event or as it quits: the next event starts it again. Chrome's worker goes through
+        DevTools' ServiceWorker.stopAllWorkers, Firefox's event page as about:debugging's Terminate
+        does it (with the native port open, Firefox would keep it running)."""
+        if self.chrome:
+            worker = f"chrome-extension://{CHROME_ID}/background.js"
+            running = lambda: any(t["type"] == "service_worker" and t["url"] == worker for t in self.cdp("Target.getTargets")["targetInfos"])  # noqa: E731
+            until("the extension's worker to run", running, 15)
+            self.cdp("ServiceWorker.enable")
+            self.cdp("ServiceWorker.stopAllWorkers")
+            self.cdp("ServiceWorker.disable")
+            until("the extension's worker to stop", lambda: not running(), 15)
+            return
+        until("the extension's background to run", lambda: self.background_state() == "running", 15)
+        self.in_chrome_context(
+            "const [id, done] = arguments;"
+            "WebExtensionPolicy.getByID(id).extension.terminateBackground({ disableResetIdleForTest: true })"
+            ".then(() => done(null), (e) => done(String(e)));",
+            FIREFOX_ID,
+        )
+        until("the extension's background to stop", lambda: self.background_state() == "stopped", 15)
+
+    def background_state(self):
+        """Firefox's word for the extension's background: running, stopped, starting or suspending
+        (none while the extension itself is not there)."""
+        return self.in_chrome_context(
+            "const [id, done] = arguments; done(WebExtensionPolicy.getByID(id)?.extension?.backgroundState ?? null);",
+            FIREFOX_ID,
+        )
+
+    def reload_extension(self):
+        """Chrome reloads the extension from chrome://extensions as its reload button does (an
+        update replaces it so, and Lockra's own makes it reload itself, update.ts), developer mode
+        on as a user who loads the extension's folder has it: off, a reload turns an extension
+        loaded so off. Until its worker runs again."""
+        self.web.go("chrome://extensions")
+        answer = self.web.call(
+            "POST",
+            self.web.s("/execute/async"),
+            {
+                "script": "const [id, done] = arguments;"
+                "chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })"
+                ".then(() => chrome.developerPrivate.reload(id, { failQuietly: true }))"
+                ".then(() => done('ok'), (e) => done(String(e && e.message || e)));",
+                "args": [CHROME_ID],
+            },
+        )
+        if answer != "ok":
+            sys.exit(f"smoke: Chrome did not reload the extension: {answer}")
+        worker = f"chrome-extension://{CHROME_ID}/background.js"
+        until("the reloaded extension's worker", lambda: any(t["type"] == "service_worker" and t["url"] == worker for t in self.cdp("Target.getTargets")["targetInfos"]), 30)
+
+    def reload_keeps_pages(self):
+        """Chrome: the extension reloads while a sign-in page is open (Lockra's update makes it
+        reload itself; a store's update does the same), and that page gets the menu as it is.
+        Chrome leaves the old content script there cut off from the extension and puts the new one
+        only in pages that load after; the background puts it in those open (2026-12-02: no menu
+        until the page was loaded again). Firefox keeps the old copy's script and its background
+        running instead, the frames that script opens blank (Firefox 158): no second script goes
+        in there, and such a page shows its menu once loaded again."""
+        self.web.go(self.url("login.test", "login.html"))
+        self.open_menu("#username")
+        self.web.keys(ESCAPE)
+        until("the menu to close", lambda: not self.web.menu_open(), 10)
+        page = self.web.call("GET", self.web.s("/window"))
+        tab = self.web.call("POST", self.web.s("/window/new"), {"type": "tab"})["handle"]
+        self.web.call("POST", self.web.s("/window"), {"handle": tab})
+        self.reload_extension()
+        self.web.call("DELETE", self.web.s("/window"))
+        self.web.call("POST", self.web.s("/window"), {"handle": page})
+        self.web.run("document.activeElement?.blur()")
+        self.open_menu("#username")
+        self.web.keys(ESCAPE)
+        until("the menu to close", lambda: not self.web.menu_open(), 10)
+        print("smoke: a sign-in page open as the extension reloaded got the menu, not loaded again")
+
+    def background_restarts(self):
+        """Pages that load while the browser has stopped the extension's background start it again
+        with their first message, and get the menu as any page does: on the field a page focused
+        itself as it loaded, with no click, and on the field the user clicks. The user, 2026-12-02:
+        some pages showed none until they were loaded again (the background answered the page's
+        start before it had read its site access, then the focus before its session with Lockra was
+        open). A page that was open before goes on as it was: its content script keeps the
+        background's generation."""
+        self.web.go(self.url("login.test", "login.html"))
+        self.open_menu("#username")
+        self.web.keys(ESCAPE)
+        until("the menu to close", lambda: not self.web.menu_open(), 10)
+        self.stop_background()
+        self.web.run("document.activeElement?.blur()")
+        self.open_menu("#username")
+        self.web.keys(ESCAPE)
+        until("the menu to close", lambda: not self.web.menu_open(), 10)
+        self.stop_background()
+        self.web.go(self.url("login.test", "autofocus.html"))
+        until("the page's own focus on its user name field", lambda: self.web.run("return document.activeElement?.id") == "username", 15)
+        until("the menu on the field the page focused, from the background it started again", self.web.menu_open, 15)
+        self.settle()
+        self.web.keys(ESCAPE)
+        until("the menu to close", lambda: not self.web.menu_open(), 10)
+        self.stop_background()
+        self.web.go(self.url("login.test", "login.html"))
+        self.open_menu("#username")
+        self.web.keys(ESCAPE)
+        until("the menu to close", lambda: not self.web.menu_open(), 10)
+        print("smoke: pages loaded as the browser started the extension's background again got the menu, not loaded twice")
+
     def fill_from_menu(self):
         """The login page: the field's focus opens the menu, ↓ and Enter fill the login."""
         self.web.go(self.url("login.test", "login.html"))
@@ -971,6 +1091,8 @@ class Smoke:
             self.start_browser()
             self.pair()
             self.autofocus()
+            # Before the fill the code steps follow: a background started again forgets it.
+            self.background_restarts()
             self.fill_from_menu()
             self.otp_follows()
             self.otp_masked()
@@ -993,6 +1115,9 @@ class Smoke:
             self.menu_delete()
             # After the fills: its secrets are not in the activity the steps above count.
             self.qr_scan()
+            # Last before the lock: Chrome keeps developer mode on after it.
+            if self.chrome:
+                self.reload_keeps_pages()
             self.lock_follows()
             if self.chrome:
                 self.self_update()

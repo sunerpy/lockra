@@ -208,7 +208,17 @@ extension").
   (`background/connection.ts`: reconnecting with a backoff; after `start_app`, a hello every second
   for thirty seconds), Noise in TypeScript (`noise/`), the content scripts that find the fields and
   fill them (`content/`), the inline menu in an extension-origin frame (`inline/`), the popup and
-  the options page; `protocol/` holds the zod schemas of the messages.
+  the options page; `protocol/` holds the zod schemas of the messages. The browser stops the
+  worker when nothing happens and starts it again with the next event, often a page's first
+  message: that page's start is answered once the site access is read, and a field's focus waits
+  up to five seconds for the session that is opening (`background/controller.ts`); so does a fill
+  as the page loads, asked for while the policy is not read yet. As site access
+  is granted, and in Chromium as the extension is installed, updated or reloaded, the background
+  puts the content script in the pages already open: the browser leaves them without one, or with
+  the old copy's, cut off from the extension. A page that gets the script so did not load: nothing
+  is filled as a page loads. Firefox keeps the old copy's script and its background running instead
+  (Firefox 158), each with its own view of the extension's storage, and the frames that script
+  opens stay blank; those pages get no second script and show their menu once reloaded.
 
 ## The quick search
 
