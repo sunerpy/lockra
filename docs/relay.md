@@ -53,7 +53,7 @@ and keeps the spaces in the volume at `/data`.
 
 ### From the source
 
-`cargo build --release -p lockra-relay` (Rust 1.98); the binary is `target/release/lockra-relay`.
+`cargo build --release -p lockra-relay` (Rust 1.100); the binary is `target/release/lockra-relay`.
 
 ## Settings
 

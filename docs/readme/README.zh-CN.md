@@ -172,7 +172,7 @@ RELAY_HOST=relay.example.com docker compose -f deploy/relay/compose.yaml up -d
 
 ## 开发
 
-需要 Rust 1.98（见 `rust-toolchain.toml`）、Node ≥ 20.19 和 pnpm 9；Linux 上还需要 webkit2gtk 4.1。
+需要 Rust 1.100（见 `rust-toolchain.toml`）、Node ≥ 20.19 和 pnpm 9；Linux 上还需要 webkit2gtk 4.1。
 `make check` 另外需要 Python ≥ 3.9、cargo-llvm-cov、cargo-deny、actionlint 和 shellcheck，缺少其中
 任何一个时，会在开始检查前列出。
 

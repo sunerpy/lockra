@@ -1,5 +1,9 @@
 use std::path::{Path, PathBuf};
 
+// Pinned beside tauri-build in Cargo.toml, so that a `cargo update` cannot move it on its own;
+// named here so that cargo does not report the pin as an unused dependency.
+use tauri_codegen as _;
+
 /// The release legs set it: the build must carry the extension, of the release's version.
 const REQUIRED_ENV: &str = "LOCKRA_EXTENSION_REQUIRED";
 
@@ -7,17 +11,12 @@ fn main() {
     tauri_build::build();
     embed_extension();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    // tauri-build links the Windows resource (icon, version, and the manifest that asks for Common
-    // Controls v6) into the application binary only. tauri-plugin-dialog's message dialogs import
-    // `TaskDialogIndirect`, which only Common Controls v6 has: tests/ipc.rs would not even start
-    // without the manifest (STATUS_ENTRYPOINT_NOT_FOUND). The test binaries get the same resource.
-    if target_os == "windows" {
-        let resource = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("resource.lib");
-        if resource.exists() {
-            println!("cargo:rustc-link-arg-tests={}", resource.display());
-        }
-    }
-    // Static CRT (.cargo/config.toml `+crt-static`) and the Tauri CLI's hybrid CRT on top of it: the
+    // The Windows resource (icon, version, and the manifest that asks for Common Controls v6, which
+    // tauri-plugin-dialog's `TaskDialogIndirect` needs) goes into the test binaries too: tauri-build
+    // links it into every target since 2.8.0 (#16320, `compile_for_everything`). Linking it here as well, as
+    // this script did before, gave the tests two VERSION resources (CVT1100, 2026-12-24).
+    // Static CRT (.cargo/config.toml `+crt-static`) and tauri-build's hybrid CRT on top of it (every
+    // MSVC build since tauri-build 2.8, `build.windows.staticVCRuntime` being true by default): the
     // vcruntime static, the UCRT from Windows (`/DEFAULTLIB:ucrt.lib`). MSVC's link.exe on Windows takes
     // that as it is. A Linux host cross-building with cargo-xwin links with lld-link, where the hybrid
     // `/DEFAULTLIB:ucrt.lib` resolves nothing (the link failed on `strlen` and `round`), so only there

@@ -215,7 +215,7 @@ phones, backups, security and questions.
 
 ## Development
 
-Rust 1.98 (`rust-toolchain.toml`), Node ≥ 20.19 with pnpm 9, and on Linux webkit2gtk 4.1.
+Rust 1.100 (`rust-toolchain.toml`), Node ≥ 20.19 with pnpm 9, and on Linux webkit2gtk 4.1.
 `make check` also needs Python ≥ 3.9, cargo-llvm-cov, cargo-deny, actionlint and shellcheck, and
 names any that is missing before it starts.
 

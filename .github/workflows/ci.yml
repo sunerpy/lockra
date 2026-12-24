@@ -62,7 +62,7 @@ env:
   RUST_BACKTRACE: "1"
   # Cargo subcommands and tools the gates use, pinned (the Rust toolchain comes from
   # rust-toolchain.toml through the toolchain step below).
-  CARGO_LLVM_COV_VERSION: 0.8.7
+  CARGO_LLVM_COV_VERSION: 0.9.1
   CARGO_DENY_VERSION: 0.19.9
   ACTIONLINT_VERSION: 1.7.12
   # The version `make check` uses locally: the image's own shellcheck is older and flags what
@@ -165,7 +165,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
           components: rustfmt,clippy,llvm-tools-preview
 
       - name: Install cargo-llvm-cov
@@ -359,7 +359,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -428,7 +428,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -476,7 +476,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
 
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -509,7 +509,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -573,7 +573,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
           components: clippy
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -625,7 +625,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -660,7 +660,7 @@ jobs:
       - name: Install Rust toolchain (and aarch64-linux-android)
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09
         with:
-          toolchain: 1.98.0
+          toolchain: 1.100.1
           components: clippy
           targets: aarch64-linux-android
 

@@ -18,8 +18,8 @@ crate-type = ["rlib"]
 [build-dependencies]
 # The version of the extension the build carries, checked against the release's (build.rs).
 serde_json.workspace = true
-tauri-build = { version = "=2.6.3", features = [] }
-tauri-codegen = "=2.6.3"
+tauri-build = { version = "=2.8.1", features = [] }
+tauri-codegen = "=2.8.1"
 
 [dependencies]
 # The clipboard lives on its own thread: on Linux the process that set the clipboard serves it.
@@ -27,7 +27,7 @@ arboard.workspace = true
 # The pipe's name is a hash of the config folder (src/browser/socket.rs).
 data-encoding.workspace = true
 # Host mode finds the app's folders before any Tauri context, as Tauri does (src/browser.rs).
-dirs = "=6.0.0"
+dirs = "=7.0.0"
 keyring.workspace = true
 lockra-browser.workspace = true
 lockra-bridge.workspace = true
@@ -41,17 +41,17 @@ serde_json.workspace = true
 sha2.workspace = true
 # CVE-2026-42184 / GHSA-7gmj-67g7-phm9 (remote pages reaching local-only IPC) is fixed from 2.11.1.
 # The tray while Lockra runs in the background (src/background.rs).
-tauri = { version = "=2.11.6", features = ["tray-icon", "image-png"] }
+tauri = { version = "=2.13.1", features = ["tray-icon", "image-png"] }
 # Native file dialogs, called from Rust only: the webview never holds a path (docs/security.md).
-tauri-plugin-dialog = "=2.7.3"
+tauri-plugin-dialog = "=2.9.0"
 # The quick search's global shortcut (src/quick_access.rs), registered from Rust only and only once
-# one is chosen: the webview has no permission for the plugin. 2.4 needs tauri 2.12.
-tauri-plugin-global-shortcut = "=2.3.2"
+# one is chosen: the webview has no permission for the plugin.
+tauri-plugin-global-shortcut = "=2.4.1"
 # One process writes the vault: a second start focuses the first window instead.
-tauri-plugin-single-instance = { version = "=2.4.3", default-features = false }
+tauri-plugin-single-instance = { version = "=2.5.5", default-features = false }
 # In-app updates, driven from Rust only when the user asks (src/updater.rs): the webview has no
 # permission for the plugin. rustls with the operating system's roots; the system proxy is honoured.
-tauri-plugin-updater = { version = "=2.12.0", default-features = false, features = [
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = [
   "rustls-tls",
   "system-proxy",
 ] }
@@ -64,14 +64,14 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
-# Not used from Rust: pinned so that a `cargo update` cannot pull tauri 2.12's runtime under tauri
-# 2.11.6 (measured 2026-10-01: tauri-runtime 2.12.0 changed `primary_monitor()` to return a Result
-# and tauri 2.11.6 no longer compiles against it). Move them together with `tauri` when upgrading.
-tauri-runtime = "=2.11.3"
-tauri-runtime-wry = "=2.11.4"
-tauri-utils = "=2.9.3"
-wry = { version = "=0.55.1", default-features = false }
-tao = { version = "=0.35.3", default-features = false }
+# Not used from Rust: pinned so that a `cargo update` cannot pull a later minor's runtime under
+# `tauri` (measured 2026-10-01: tauri-runtime 2.12.0 changed `primary_monitor()` to return a Result
+# and tauri 2.11.6 no longer compiled against it). Move them together with `tauri` when upgrading.
+tauri-runtime = "=2.13.1"
+tauri-runtime-wry = "=2.14.0"
+tauri-utils = "=2.11.1"
+wry = { version = "=0.58.2", default-features = false }
+tao = { version = "=0.38.0", default-features = false }
 
 # Touch ID and Windows Hello before "remember on this device" unlocks (src/biometrics.rs). Their
 # unsafe platform calls stay inside robius-authentication: the workspace still forbids unsafe code.
@@ -96,7 +96,7 @@ security-framework = "=3.7.0"
 [target.'cfg(windows)'.dependencies]
 # The native-messaging hosts' registry keys under HKCU (src/browser/manifest.rs).
 winreg = "=0.56.0"
-windows = { version = "=0.61.3", default-features = false, features = [
+windows = { version = "=0.62.2", default-features = false, features = [
   "std",
   "Security_Credentials_UI",
 ] }
@@ -105,5 +105,5 @@ windows = { version = "=0.61.3", default-features = false, features = [
 lockra-core = { workspace = true, features = ["fakes"] }
 lockra-sync.workspace = true
 lockra-vault = { workspace = true, features = ["test-kdf"] }
-tauri = { version = "=2.11.6", features = ["test"] }
+tauri = { version = "=2.13.1", features = ["test"] }
 tempfile.workspace = true

@@ -235,6 +235,7 @@ pub fn classify(error: &PluginError) -> UpdateFailure {
         E::Io(_)
         | E::FailedToDetermineExtractPath
         | E::TempDirNotOnSameMountPoint
+        | E::PreviousAppNotRestored(_)
         | E::BinaryNotFoundInArchive
         | E::TempDirNotFound
         | E::DebInstallFailed
@@ -262,6 +263,8 @@ mod tests {
         assert_eq!(classify(&PluginError::AuthenticationFailed), UpdateFailure::Cancelled);
         assert_eq!(classify(&PluginError::InvalidUpdaterFormat), UpdateFailure::Install);
         assert_eq!(classify(&PluginError::Io(std::io::Error::other("read-only"))), UpdateFailure::Install);
+        // The install failed and the app it replaced was kept aside (macOS, updater 2.13.2).
+        assert_eq!(classify(&PluginError::PreviousAppNotRestored("/tmp/Lockra.app".into())), UpdateFailure::Install);
         assert_eq!(classify(&PluginError::EmptyEndpoints), UpdateFailure::Invalid);
     }
 

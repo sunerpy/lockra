@@ -272,9 +272,10 @@ fn install<R: Runtime>(app: &AppHandle<R>, model: &TrayModel) -> tauri::Result<(
     let scale = app.primary_monitor().ok().flatten().map_or(UNKNOWN_SCALE, |monitor| monitor.scale_factor());
     let (png, size, template) = tray_image(TrayHost::current(), scale);
     let menu = build_menu(app, model)?;
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(png)?)
-        .icon_as_template(template)
+    let image = Image::from_bytes(png)?;
+    // A template image is drawn by macOS in the menu bar's colour; elsewhere both are the same.
+    let builder = if template { TrayIconBuilder::with_id(TRAY_ID).icon_templated(image) } else { TrayIconBuilder::with_id(TRAY_ID).icon(image) };
+    builder
         .tooltip("Lockra")
         .menu(&menu)
         // The left button brings the window up; the right one opens the menu.

@@ -23,7 +23,7 @@ License 2.0. It is a Rust core in a Tauri 2 shell with a React interface:
 
 ## Building
 
-You need Rust 1.98, Node 20.19 or later with pnpm 9, and on Linux WebKitGTK 4.1. `make check` also
+You need Rust 1.100, Node 20.19 or later with pnpm 9, and on Linux WebKitGTK 4.1. `make check` also
 needs Python 3.9 or later, cargo-llvm-cov, cargo-deny, actionlint and shellcheck.
 
 ```bash
