@@ -112,7 +112,7 @@ your other devices too once they sync.
 
 ### Link suggestions
 
-<StatusTag status="building" />
+<StatusTag status="available" /> Available from version 0.19.0.
 
 On the computer, Lockra finds the logins that could take the code of an account in your vault. When
 it finds some, **Link suggestions (N)** appears in the row of the filters and the sort menu on the
