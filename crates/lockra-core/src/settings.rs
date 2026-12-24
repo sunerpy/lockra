@@ -123,6 +123,17 @@ pub enum ItemSort {
     Added,
 }
 
+/// The height of the password list's rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemRows {
+    /// Two lines: the title over the account, the avatar 40 px.
+    #[default]
+    Standard,
+    /// One line of about 40 px, for long lists.
+    Compact,
+}
+
 /// Where automatic backups go and how many are kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -203,6 +214,8 @@ pub struct Settings {
     pub generator: GeneratorOptions,
     /// The order of the password list.
     pub item_sort: ItemSort,
+    /// The password list's row height, on this device.
+    pub item_rows: ItemRows,
     /// The browser extension's integration is on: Lockra listens for the extensions and keeps
     /// their native-messaging manifests. Only the shell changes it (`Core::browser_set_enabled`),
     /// after writing or removing the manifests; the webview's settings leave it as it is. What the
@@ -251,6 +264,7 @@ impl Default for Settings {
             biometric_offer: true,
             generator: GeneratorOptions::default(),
             item_sort: ItemSort::default(),
+            item_rows: ItemRows::default(),
             browser_integration: false,
             run_in_background: false,
             quick_access_shortcut: None,
@@ -523,6 +537,29 @@ mod tests {
         fs::write(&path, r#"{"schema":2,"theme":"aurora","codes_view":"masonry","accent":"green"}"#).unwrap();
         let loaded = store.load();
         assert_eq!((loaded.theme, loaded.codes_view, loaded.accent), (ThemeId::Glass, CodesView::List, AccentId::Green));
+    }
+
+    #[test]
+    fn the_password_rows_are_standard_until_compact_is_chosen_and_an_unknown_height_falls_back() {
+        assert_eq!(Settings::default().item_rows, ItemRows::Standard);
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["item_rows"], "standard");
+        assert_eq!(serde_json::to_value(ItemRows::Compact).unwrap(), "compact");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let store = SettingsStore::new(dir.path());
+        // A file from before the setting: standard rows.
+        fs::write(&path, r#"{"schema":2,"theme":"dark"}"#).unwrap();
+        assert_eq!(store.load().item_rows, ItemRows::Standard);
+        // Compact, written and read back as written.
+        store.save(&Settings { item_rows: ItemRows::Compact, ..Settings::default() }).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains(r#""item_rows": "compact""#));
+        assert_eq!(store.load().item_rows, ItemRows::Compact);
+        // A height this build does not know (a newer Lockra's) is standard, and the rest of the file
+        // survives.
+        fs::write(&path, r#"{"schema":2,"item_rows":"spacious","codes_view":"grid"}"#).unwrap();
+        let loaded = store.load();
+        assert_eq!((loaded.item_rows, loaded.codes_view), (ItemRows::Standard, CodesView::Grid));
     }
 
     #[test]

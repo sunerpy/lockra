@@ -126,6 +126,11 @@ export const ITEM_SORTS = ["name", "recent", "modified", "added"] as const;
 export const itemSortSchema = z.enum(ITEM_SORTS);
 export type ItemSort = z.infer<typeof itemSortSchema>;
 
+/** The password list's row height (lockra-core `ItemRows`): 64 px rows, or one 40 px line. */
+export const ITEM_ROWS = ["standard", "compact"] as const;
+export const itemRowsSchema = z.enum(ITEM_ROWS);
+export type ItemRows = z.infer<typeof itemRowsSchema>;
+
 export const settingsSchema = z.object({
   theme: themeIdSchema,
   follow_system_theme: z.boolean(),
@@ -149,6 +154,8 @@ export const settingsSchema = z.object({
   generator: generatorOptionsSchema,
   /** The order of the password list. */
   item_sort: itemSortSchema,
+  /** The password list's row height, this device's. */
+  item_rows: itemRowsSchema,
   /** The browser extension's integration is on. Only the shell changes it (after writing the
    *  browsers' manifests); `settings_set` leaves it as it is. */
   browser_integration: z.boolean(),
@@ -181,6 +188,7 @@ export function defaultSettings(): Settings {
     biometric_offer: true,
     generator: defaultGeneratorOptions(),
     item_sort: "name",
+    item_rows: "standard",
     browser_integration: false,
     run_in_background: false,
     quick_access_shortcut: null,

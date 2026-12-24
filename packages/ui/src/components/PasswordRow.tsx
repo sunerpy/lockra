@@ -24,6 +24,8 @@ export interface PasswordRowProps {
   copied?: string;
   /** Its own card on the canvas (the phone), not a row inside the list's card. */
   card?: boolean;
+  /** One 40 px line (the list's 紧凑 row height): a 24 px avatar, the account after the title. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -32,7 +34,8 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
 /** One login of the password list (board 01): avatar, title with its star, protection mark and
  *  badges, the user name, the site on the right, and three buttons (copy the user name, copy the
  *  password, the menu) shown with a mouse only while the row is hovered, focused or selected. A
- *  click selects it (the detail pane shows it), Enter copies its password. */
+ *  click selects it (the detail pane shows it), Enter copies its password. `compact` puts it on
+ *  one 40 px line, the user name muted after the title. */
 export function PasswordRow({
   item,
   selected = false,
@@ -43,6 +46,7 @@ export function PasswordRow({
   menu,
   copied,
   card = false,
+  compact = false,
   className,
 }: PasswordRowProps) {
   const t = useT();
@@ -67,23 +71,39 @@ export function PasswordRow({
       data-testid="password-row"
       data-item={item.id}
       data-copied={copied !== undefined || undefined}
+      data-compact={compact || undefined}
       onClick={onSelect}
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
       className={cx(
-        "group flex items-center gap-3 outline-none transition-colors",
+        "group flex items-center outline-none transition-colors",
         card
-          ? "h-[calc(var(--row-h)+38px)] rounded-14 bg-surface px-3.5 hairline panel"
-          : "h-[calc(var(--row-h)+32px)] rounded-10 px-3.5",
+          ? "h-[calc(var(--row-h)+38px)] gap-3 rounded-14 bg-surface px-3.5 hairline panel"
+          : compact
+            ? "h-[calc(var(--row-h)+8px)] gap-2.5 rounded-10 px-3"
+            : "h-[calc(var(--row-h)+32px)] gap-3 rounded-10 px-3.5",
         selected
           ? "bg-nav-active shadow-[var(--card-shadow)]"
           : "hover:bg-inset focus-visible:bg-inset",
         className,
       )}>
-      <EntryAvatar issuer={name} account={account} color={item.color} mark={item.mark} size={40} />
+      <EntryAvatar
+        issuer={name}
+        account={account}
+        color={item.color}
+        mark={item.mark}
+        size={compact ? 24 : 40}
+      />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[15px] font-semibold text-fg" title={name}>
+        <div className="flex min-w-0 items-center gap-1.5" data-testid="row-line">
+          <span
+            className={cx(
+              "truncate font-semibold text-fg",
+              // Compact: the title gives way before its marks do (at most 60 %); the account takes
+              // what is left.
+              compact ? "min-w-0 max-w-[60%] text-[14px]" : "text-[15px]",
+            )}
+            title={name}>
             {name}
           </span>
           {item.favorite && (
@@ -121,11 +141,20 @@ export function PasswordRow({
               {t("passwords.badge.readOnly")}
             </Badge>
           )}
+          {compact && account !== "" && (
+            <span
+              className="min-w-0 flex-1 basis-0 truncate text-[12.5px] text-fg-muted"
+              title={account}
+              data-testid="row-account">
+              {account}
+            </span>
+          )}
         </div>
-        {account !== "" && (
+        {!compact && account !== "" && (
           <div
             className={cx("truncate text-fg-muted", card ? "text-[12px]" : "text-[12.5px]")}
-            title={account}>
+            title={account}
+            data-testid="row-account">
             {account}
           </div>
         )}

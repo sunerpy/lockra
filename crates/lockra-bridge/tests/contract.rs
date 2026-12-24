@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use lockra_bridge::{COMMANDS, PHONE_COMMANDS, SHELL_COMMANDS, UiCommand, dispatch};
 use lockra_core::fakes::{FakeBiometrics, FakeClipboard, FakeClock, FakeKeychain, FakeTransport, FakeUpdater, RecordingSink};
-use lockra_core::settings::{AccentId, AutoBackup, CodesView, DefaultUnlock, Density, LocaleSetting, Settings, SortOrder, ThemeId};
+use lockra_core::settings::{AccentId, AutoBackup, CodesView, DefaultUnlock, Density, ItemRows, LocaleSetting, Settings, SortOrder, ThemeId};
 use lockra_core::ui::{
     AwaitingKind, AwaitingView, BackupFailure, BackupView, BiometricKind, BiometricView, CandidateAction, CandidateStatus, CandidateView, CodeView, CodesFrame,
     ConflictReason, CopiedPart, DeviceUnlockView, Excluded, ExportPage, ExportStarted, ExportTarget, Features, GeneratorStatus, GoogleBatchView, ImportSource,
@@ -141,6 +141,7 @@ fn settings() -> Settings {
         run_in_background: true,
         quick_access_shortcut: Some(QUICK_ACCESS_SHORTCUT.into()),
         item_sort: lockra_core::settings::ItemSort::Recent,
+        item_rows: ItemRows::Compact,
         generator: GeneratorOptions::Passphrase(PassphraseOptions { words: 5, separator: " ".into(), capitalize: true, number: true }),
     }
 }
