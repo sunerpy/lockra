@@ -144,7 +144,10 @@ The window is frameless (`decorations: false`; macOS keeps its traffic lights th
   (the lamp and 已解锁, the auto-lock, the sync) over three square buttons: 锁定, the theme (each
   click the next one) and 设置. The icon rail keeps the buttons, stacked, and drops the card.
 - **Only the page body scrolls.** Its element carries `min-height: 0` (`min-h-0`), or a long list
-  grows the window's row instead of scrolling. Sidebar and title bar never scroll.
+  grows the window's row instead of scrolling. Sidebar and title bar never scroll. 密码 is the
+  exception (see below): its column is as tall as the body, so the body has nothing to scroll and
+  its list and its detail pane scroll instead; the body still scrolls when something outgrows the
+  window (an open menu, many rows of filters), so nothing is out of reach.
 - Grid tracks use `minmax(0, 1fr)`, never bare `1fr` (a bare track takes its widest content's
   width and overflows a narrow window).
 - The sidebar brand row and the title bar form one 40 px drag strip (`data-tauri-drag-region`).
@@ -153,7 +156,8 @@ The window is frameless (`decorations: false`; macOS keeps its traffic lights th
   there is nothing to update.
 - Overlays (`overlay-stack`): dialogs, the command palette, the QR viewer and toasts stack over
   the shell with a 28 % scrim; Esc closes only the top one.
-- Page body: max content width 1040 px, 24 px horizontal padding, 16 px between cards.
+- Page body: max content width 1040 px, 24 px horizontal padding, 16 px between cards. 密码 uses up
+  to 1600 px, as tall as the window (24 px under it).
 - 验证码 (board A1): the header with a search pill and the 「添加账号」 pill; 「最近使用」 (the account
   copied last) beside 「保险库状态」, 5 : 3, both hidden while searching, selecting or reordering;
   the filters (全部, 收藏, each group, 未分组) with the list's tools (reorder, list or cards, sort and a
@@ -171,19 +175,33 @@ The window is frameless (`decorations: false`; macOS keeps its traffic lights th
   a menu: 新建登录项… · Ctrl N, 生成密码… · Ctrl G (the 生成器 page too), then 从其他应用导入…. The
   tools: the filters (全部, 收藏, each group, 未分组; shown when there is more than one), the 标签
   menu button (`TagFilter`: tags with counts, several at once, a login must carry all), then on the
-  right the sort `Select` (按名称, 最近使用, 最近修改, 最近添加; favourites first in each) and, in 全部
-  with groups, a ⋯ for 全部折叠 and 全部展开. Under them a grid
-  `minmax(0, 5fr) minmax(0, 3fr)`, 14 px apart: the list in one card (`PasswordRow`, 64 px; sections
-  with folding headings in 全部 only) and the detail pane (`ItemDetail`), sticky 14 px under the
-  title bar, whose card scrolls on its own: the one exception to "only the page body scrolls". A
-  click or ↑ ↓ selects (the pane shows it), Enter copies the password, a right click or the
-  context-menu key opens the row's menu. States: no logins (a card with an `EmptyState`, 导入 and
+  right the sort `Select` (按名称, 最近使用, 最近修改, 最近添加; favourites first in each), 行高 (a
+  `Segmented iconOnly`: 标准 with `list`, 紧凑 with `listCompact`; this device's `item_rows`,
+  标准 by default) and, in 全部 with groups, a ⋯ for 全部折叠 and 全部展开. Under them a grid
+  `minmax(0, 3fr) minmax(0, 2fr)` in one `minmax(0, 1fr)` row, 16 px apart, filling what the header
+  and the tools leave, never under 320 px (more filters than fit then push the page down rather than
+  squeeze the list away): the list in one card (`PasswordRow`, 64 px, or 40 px when 紧凑; sections with
+  folding headings in 全部 only) and the detail pane. Like a mail client, the header and the tools
+  stay put and **each pane scrolls on its own** (thin scrollbars): with hundreds of logins the page
+  body would scroll the search and the filters away and leave the pane beside the list empty
+  (2026-12-24, 372 logins at 2000 × 1072: 24 105 px of page scroll). The section headings stick to
+  the top of the list on the card's opaque `surface-solid` (澄空's translucent fill would show the
+  rows through). A 960 × 600 window still shows the header, the tools and about five standard rows
+  (four and most of a fifth when the filters take a second line; seven 紧凑 rows). A click or ↑ ↓
+  selects (the pane shows it; the focused row scrolls into the list's view, below a stuck heading),
+  Enter copies the password, a right click or the context-menu key opens the row's menu. States: no logins (a card with an `EmptyState`, 导入 and
   添加登录项, no search), loading (`SkeletonRows`, only after 300 ms), failed (a danger
   `Banner` with 重试, the last list kept), no match (a compact `EmptyState` offering a login of
   that name).
-- The detail pane: a 44 px avatar (36 in a pane under 300 px, where 编辑 also becomes a bordered
-  28 px `IconButton`), the title 18 / 600 (16 narrow) with the star, the group · tags in 12.5 px
-  `fg-muted`, 编辑 (`Button outline sm`) and ⋯. Then, as they apply: the `shieldCheck` line of a
+- The overview (`ItemsOverview`), the detail pane while no login is selected: a card as tall as the
+  list, 概览 (18 / 600), `KeyValueRow`s for 登录项, 带验证码 (logins whose code account exists), 收藏
+  and 分组; while the core has link suggestions, a line on `inset` with `link`, 「n 条关联建议」 and
+  查看 (`Button outline sm`), which opens the tools' 关联建议 dialog; a `DetailSection` 最近使用 (the
+  six used last), or 最近添加 while none was ever used, each a row button (24 px avatar, the name,
+  the account at the right) that selects the login; then the hint on ↑ ↓.
+- The detail pane (`ItemDetail`, as tall as the list): a 44 px avatar (36 in a pane under 300 px,
+  where 编辑 also becomes a bordered 28 px `IconButton`), the title 18 / 600 (16 narrow) with the
+  star, the group · tags in 12.5 px `fg-muted`, 编辑 (`Button outline sm`) and ⋯. Then, as they apply: the `shieldCheck` line of a
   填充前验证 login, the conflict (`Banner warn bar`: the other version hidden until 显示, 改用这个
   primary, 保留当前 outline) or the read-only `Banner neutral`, and the `DetailSection`s 登录信息
   (`FieldRow`s, secrets as dots, the linked code with its ring from the code frames), 网站
@@ -262,6 +280,7 @@ New for Lockra:
 | `PasswordRow`      | a login: 40 px avatar, title 15 / 600 with its star, `shieldCheck` and badges (验证码, 冲突, 只读), the user name   |
 |                    | (12.5 px), the site on the right (hidden in a list under 480 px), and copy user name, copy password and ⋯; 64 px,   |
 |                    | selected on `nav-active` with the card shadow; just copied, the theme's pill says so for 1.6 s. `card` on the phone |
+|                    | `compact` (紧凑): one 40 px line, a 24 px avatar, the title 14 / 600 and its marks, the user name muted after it    |
 | `DetailSection`    | a section of a login's details: its heading, then `FieldRow` (label, value, actions), `KeyValueRow`, `UrlRow`       |
 | `TagFilter`        | the tags' menu button: several tags at once, its label the first chosen and `+n`, `×` to clear                      |
 | `TagsInput`        | tags as `accent-soft` pills with a `×`, Enter adds the one typed, the tags in use suggested                         |
@@ -404,3 +423,6 @@ smooth because rows are plain DOM).
   WebView2 limitation; accepted, as in Voltip).
 - **Linux** cannot exclude a window from screen capture: secret views say so in place.
 - The CJK font adds several megabytes to the bundle (unicode-range chunks load on demand).
+- 密码's wide layout (the bounded column up to 1600 px, the panes that scroll on their own, the
+  overview and the 紧凑 rows, 2026-12-24) has no Penpot board yet: the code and §2 are the
+  reference until one is drawn.

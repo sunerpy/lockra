@@ -19,7 +19,6 @@ import {
   Button,
   Card,
   DetailSection,
-  EmptyState,
   EntryAvatar,
   FieldRow,
   Icon,
@@ -28,6 +27,7 @@ import {
   Menu,
   type MenuSection,
   UrlRow,
+  cx,
   useClock,
   useCodes,
   useLocale,
@@ -44,18 +44,12 @@ import { useSecretView } from "./secret-view";
 
 const DOTS = "••••••••••••";
 
-/** The details of `item`, or what to do while none is selected. */
-export function ItemDetail({ item }: { item: ItemView | undefined }) {
-  const t = useT();
-  if (item === undefined) {
-    return (
-      <Card data-testid="item-detail-empty">
-        <EmptyState compact icon="lock" title={t("passwords.detail.emptyTitle")}>
-          {t("passwords.detail.emptyBody")}
-        </EmptyState>
-      </Card>
-    );
-  }
+/** The thin scrollbar of the passwords page's panes (the list, the details, the overview). */
+export const THIN_SCROLLBAR =
+  "[scrollbar-color:color-mix(in_srgb,var(--fg-subtle)_35%,transparent)_transparent] [scrollbar-width:thin]";
+
+/** The details of `item`; while none is selected the page shows its overview (`ItemsOverview`). */
+export function ItemDetail({ item }: { item: ItemView }) {
   // A new login, a new pane: nothing revealed of the one before.
   return <DetailCard key={item.id} item={item} />;
 }
@@ -184,9 +178,12 @@ function DetailCard({ item }: { item: ItemView }) {
   const subtitle = [item.group ?? "", item.tags.join("、")].filter((s) => s !== "").join(" · ");
   return (
     // A container: in the narrow pane of a 960 px window (board 03) the header is the compact one.
+    // As tall as the page's list beside it, scrolling on its own.
     <Card
       padding="none"
-      className="@container max-h-[calc(100vh-40px-14px-16px)] overflow-y-auto p-4 [scrollbar-color:color-mix(in_srgb,var(--fg-subtle)_35%,transparent)_transparent] [scrollbar-width:thin]"
+      className={cx("@container h-full overflow-y-auto p-4 outline-none", THIN_SCROLLBAR)}
+      // Focusable from code only: a login picked in the overview whose row the list hides.
+      tabIndex={-1}
       data-testid="item-detail">
       <div aria-label={t("passwords.detail.label")} role="region">
         <div className="flex items-start gap-3">

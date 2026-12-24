@@ -13,6 +13,7 @@ import {
   type SidebarStatusProps,
   ThemeSwitch,
   type ThemeChoice,
+  cx,
   noteUserLock,
   useBackend,
   useClock,
@@ -313,8 +314,18 @@ function ShellLayout() {
       <WindowFrame
         platform={state.platform}
         right={<UpdateBadge onOpen={() => shell.setUpdateOpen(true)} />}>
+        {/* 密码 is a bounded column up to 1600 px: its header and tools stay, its list and its
+            details scroll on their own (DESIGN.md §2). The other pages scroll in the body; on 密码
+            the body scrolls only when something outgrows the window (an open menu, many rows of
+            filters), so that it stays reachable. */}
         <main className="relative min-h-0 overflow-y-auto" data-testid="page-body">
-          <div className="mx-auto w-full max-w-[1040px] px-6 pt-1 pb-8">
+          <div
+            className={cx(
+              "mx-auto w-full px-6 pt-1",
+              page === "passwords"
+                ? "flex h-full min-h-0 max-w-[1600px] flex-col pb-6"
+                : "max-w-[1040px] pb-8",
+            )}>
             {page === "codes" && <Codes />}
             {page === "passwords" && <Passwords />}
             {page === "generator" && <Generator />}

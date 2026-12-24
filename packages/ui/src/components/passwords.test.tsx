@@ -128,6 +128,86 @@ describe("PasswordRow", () => {
     expect(screen.queryByTestId("row-host")).toBeNull();
     expect(screen.getByTestId("row-copy-password")).toBeInTheDocument();
   });
+
+  it("lets a compact title give way to its marks instead of pushing them out of the line", () => {
+    const item = mockItemView("A rather long title of a login with every mark", {
+      username: "someone@example.com",
+      favorite: true,
+      protection: "confirm",
+      totp_entry: "00000000-0000-4000-8000-0000000000aa",
+    });
+    render(
+      <PasswordRow
+        item={item}
+        compact
+        onSelect={() => undefined}
+        onCopyPassword={() => undefined}
+        onCopyUsername={() => undefined}
+      />,
+    );
+    const line = screen.getByTestId("row-line");
+    const title = within(line).getByTitle(item.title);
+    // The title shrinks (truncated, at most 60 %), the marks keep their size, the account takes
+    // what is left.
+    expect(title).toHaveClass("min-w-0", "max-w-[60%]", "truncate");
+    expect(title).not.toHaveClass("shrink-0");
+    expect(within(line).getByTestId("row-account")).toHaveClass(
+      "min-w-0",
+      "flex-1",
+      "basis-0",
+      "truncate",
+    );
+  });
+
+  it("is one 40 px line when compact: a 24 px avatar, the title and its marks, the account after it", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onCopyPassword = vi.fn();
+    const onCopyUsername = vi.fn();
+    render(
+      <PasswordRow
+        compact
+        item={login({ favorite: true, totp_entry: "e1" })}
+        onSelect={onSelect}
+        onCopyPassword={onCopyPassword}
+        onCopyUsername={onCopyUsername}
+      />,
+    );
+    const row = screen.getByRole("option");
+    expect(row).toHaveAttribute("data-compact", "true");
+    expect(row).toHaveClass("h-[calc(var(--row-h)+8px)]");
+    expect(screen.getByTestId("entry-avatar")).toHaveStyle({ width: "24px", height: "24px" });
+    // One line: the title, its star and badge, then the account, all in the same line.
+    const line = within(row).getByTestId("row-line");
+    expect(line).toHaveTextContent(/^GitHub.*验证码.*octocat$/);
+    expect(within(line).getByTestId("row-favorite-mark")).toBeInTheDocument();
+    expect(within(line).getByTestId("row-account")).toHaveClass("truncate", "text-fg-muted");
+    // The site where the list is wide enough, and the buttons as on a standard row.
+    expect(screen.getByTestId("row-host")).toHaveTextContent("github.com");
+    await user.click(row);
+    expect(onSelect).toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(onCopyPassword).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByTestId("row-copy-username"));
+    expect(onCopyUsername).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the standard row as it is: 64 px, a 40 px avatar, the account under the title", () => {
+    render(
+      <PasswordRow
+        item={login()}
+        onSelect={vi.fn()}
+        onCopyPassword={vi.fn()}
+        onCopyUsername={vi.fn()}
+      />,
+    );
+    const row = screen.getByRole("option");
+    expect(row).not.toHaveAttribute("data-compact");
+    expect(row).toHaveClass("h-[calc(var(--row-h)+32px)]");
+    expect(screen.getByTestId("entry-avatar")).toHaveStyle({ width: "40px" });
+    expect(within(row).getByTestId("row-line")).not.toHaveTextContent("octocat");
+    expect(within(row).getByTestId("row-account")).toHaveTextContent("octocat");
+  });
 });
 
 function Tags({ start = [] as string[], suggestions = [] as string[] }) {

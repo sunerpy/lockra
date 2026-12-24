@@ -214,6 +214,7 @@
         },
         "group_codes": false,
         "hide_codes": true,
+        "item_rows": "compact",
         "item_sort": "recent",
         "locale": "zh-cn",
         "quick_access_shortcut": "CommandOrControl+Shift+Space",

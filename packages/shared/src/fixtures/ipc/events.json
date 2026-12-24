@@ -88,6 +88,7 @@
           "exclude": ""
         },
         "item_sort": "name",
+        "item_rows": "standard",
         "browser_integration": false,
         "run_in_background": false,
         "quick_access_shortcut": null
