@@ -99,7 +99,7 @@ impl PlatformBiometrics {
 #[cfg(windows)]
 fn windows_hello_ready() -> bool {
     use windows::Security::Credentials::UI::{UserConsentVerifier, UserConsentVerifierAvailability};
-    UserConsentVerifier::CheckAvailabilityAsync().and_then(|asked| asked.get()).is_ok_and(|answer| answer == UserConsentVerifierAvailability::Available)
+    UserConsentVerifier::CheckAvailabilityAsync().and_then(|asked| asked.join()).is_ok_and(|answer| answer == UserConsentVerifierAvailability::Available)
 }
 
 /// A check that passes at once, for a debug build without a sensor (`LOCKRA_DEV_BIOMETRIC`).

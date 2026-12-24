@@ -22,7 +22,7 @@
 
 ## 构建
 
-需要 Rust 1.98、Node 20.19 及以上与 pnpm 9；在 Linux 上还需要 WebKitGTK 4.1。`make check` 另外需要
+需要 Rust 1.100、Node 20.19 及以上与 pnpm 9；在 Linux 上还需要 WebKitGTK 4.1。`make check` 另外需要
 Python 3.9 及以上、cargo-llvm-cov、cargo-deny、actionlint 和 shellcheck。
 
 ```bash

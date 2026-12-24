@@ -5,7 +5,7 @@ follows and [docs/architecture.md](docs/architecture.md) explains the code.
 
 ## Set up
 
-Rust 1.98 (`rust-toolchain.toml` installs it), Node ≥ 20.19 with pnpm 9, and on Linux webkit2gtk 4.1.
+Rust 1.100 (`rust-toolchain.toml` installs it), Node ≥ 20.19 with pnpm 9, and on Linux webkit2gtk 4.1.
 
 ```bash
 pnpm install --frozen-lockfile

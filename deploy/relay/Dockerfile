@@ -1,6 +1,6 @@
 # lockra-relay: keeps Lockra's end-to-end encrypted sync spaces and opens none of them (docs/relay.md).
 # Build from the repository's root: docker build -f deploy/relay/Dockerfile -t lockra-relay .
-FROM rust:1.98-bookworm AS build
+FROM rust:1.100.1-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p lockra-relay && mkdir -p /data
