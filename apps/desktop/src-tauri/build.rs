@@ -1,5 +1,9 @@
 use std::path::{Path, PathBuf};
 
+// Pinned beside tauri-build in Cargo.toml, so that a `cargo update` cannot move it on its own;
+// named here so that cargo does not report the pin as an unused dependency.
+use tauri_codegen as _;
+
 /// The release legs set it: the build must carry the extension, of the release's version.
 const REQUIRED_ENV: &str = "LOCKRA_EXTENSION_REQUIRED";
 

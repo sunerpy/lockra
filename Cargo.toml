@@ -22,7 +22,7 @@ members = [
 # release commit, so `--locked` builds of the release tag stay valid.
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/sunerpy/lockra"
 
@@ -124,8 +124,8 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 salsa20 = "=0.11.0"
 # Release versions compared on the phone (its update check).
 semver = "=1.0.28"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 sha1 = "=0.11.0"
 sha2 = "=0.11.0"
 # The browser extension's channel (crates/lockra-browser): Noise XX to pair, KK for each session, on
