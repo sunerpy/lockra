@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/sunerpy/lockra/compare/v0.18.2...v0.19.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** 找出可关联的登录项与验证码，支持一键关联、逐条关联或忽略 ([#241](https://github.com/sunerpy/lockra/issues/241)) ([e283d8b](https://github.com/sunerpy/lockra/commit/e283d8bdd6ebe969700b4b4bb005af3ba62d591c))
+
+
+### Bug Fixes
+
+* **deps:** 升级 Tauri 2.13 与 serde_json，修复 RustSec 公告，Rust 升到 1.100.1 ([#242](https://github.com/sunerpy/lockra/issues/242)) ([809994b](https://github.com/sunerpy/lockra/commit/809994bf2a4d82491d253fa73bbedf50371f90bd))
+
 ## [0.18.2](https://github.com/sunerpy/lockra/compare/v0.18.1...v0.18.2) (2026-12-02)
 
 
