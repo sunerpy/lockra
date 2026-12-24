@@ -17,6 +17,8 @@ import {
   importOutcomeSchema,
   itemRevealedSchema,
   itemViewSchema,
+  linkOutcomeSchema,
+  linkSuggestionsSchema,
   scoreViewSchema,
   revealedSchema,
   syncKeyViewSchema,
@@ -170,6 +172,18 @@ describe("IPC fixtures", () => {
     ]);
     expect(scoreViewSchema.parse(r.password_score)).toEqual({ score: 1, warning: "common" });
     expect(scoreViewSchema.parse(r.password_score_strong).warning).toBeNull();
+    // One of each level; a login with two codes of one level has neither ticked.
+    const links = linkSuggestionsSchema.parse(r.link_suggestions);
+    expect(
+      links.suggestions.map((s) => [s.confidence, s.ambiguous, s.selected_by_default]),
+    ).toEqual([
+      ["high", false, true],
+      ["medium", true, false],
+      ["medium", true, false],
+      ["low", false, false],
+    ]);
+    expect(links.ignored).toBe(2);
+    expect(linkOutcomeSchema.parse(r.link_outcome)).toEqual({ linked: 2, skipped: 1 });
     const errors = r.errors.map((e) => coreErrorSchema.parse(e));
     expect(errors[1]).toEqual({ code: "rate_limited", retry_at_ms: 1_790_000_004_000 });
   });
@@ -205,6 +219,8 @@ describe("IPC fixtures", () => {
         generator_generate: ipcFixtures.responses.generated,
         generator_history_reveal: ipcFixtures.responses.generator_history,
         password_score: ipcFixtures.responses.password_score,
+        link_suggestions: ipcFixtures.responses.link_suggestions,
+        link_suggestions_apply: ipcFixtures.responses.link_outcome,
       };
       const { transport, calls } = recordingTransport(answers[command.command] ?? null);
       const answer = await new TauriBackend(transport).dispatch(command);

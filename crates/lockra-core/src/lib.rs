@@ -15,6 +15,7 @@ mod export;
 mod import;
 mod item;
 mod lenient;
+mod links;
 mod logins;
 pub mod ports;
 mod session;
@@ -48,6 +49,7 @@ pub use item::{
     UrlRule, VaultItem,
 };
 pub use lenient::Lenient;
+pub use links::{LinkConfidence, LinkOutcome, LinkPair, LinkSuggestion, LinkSuggestions, MAX_IGNORED_LINKS, MAX_LINK_PAIRS};
 pub use lockra_autofill::{GeneratorOptions, MatchLevel, PassphraseOptions, PasswordOptions};
 pub use lockra_sync::StorageConfig;
 pub use lockra_vault::KdfCost;

@@ -7,14 +7,25 @@ import {
   MOCK_SPACE_INVITE,
   MOCK_SYNC_KEY,
   MockBackend,
+  type MockItem,
   fakeCode,
   mockEntry,
   mockItemView,
   mockSyncSpace,
   sampleBrowser,
   sampleEntries,
+  sampleItems,
 } from "./mock-backend";
-import type { CodesFrame, JoinSource, Notice, StorageConfig, UiEvent } from "./schema";
+import type {
+  CodesFrame,
+  ItemView,
+  JoinSource,
+  LinkSuggestions,
+  Notice,
+  StorageConfig,
+  UiCommand,
+  UiEvent,
+} from "./schema";
 
 async function errorCode(promise: Promise<unknown>): Promise<string | undefined> {
   const error = await promise.then(
@@ -1621,6 +1632,19 @@ describe("MockBackend", () => {
 });
 
 describe("the browser preview's sample", () => {
+  it("suggests linking the Steam and bank logins by their accounts alone", async () => {
+    const entries = sampleEntries();
+    const items = sampleItems(entries);
+    const backend = new MockBackend({ entries, items, passwords: true });
+    const { suggestions } = await backend.dispatch({ command: "link_suggestions" });
+    const title = (id: string) => items.find((i) => i.view.id === id)?.view.title;
+    const issuer = (id: string) => entries.find((e) => e.view.id === id)?.view.issuer;
+    expect(suggestions.map((s) => [title(s.item_id), issuer(s.entry_id), s.confidence])).toEqual([
+      ["Steam", "Game", "low"],
+      ["招商银行", "Bank", "low"],
+    ]);
+  });
+
   it("is paired with Chrome and Edge, with some activity, once unlocked", async () => {
     const backend = new MockBackend({
       entries: sampleEntries(),
@@ -1641,5 +1665,303 @@ describe("the browser preview's sample", () => {
     ]);
     expect(browser.activity[2]?.refusal).toBe("never_fill");
     await backend.dispatch({ command: "browser_activity_clear" });
+  });
+});
+
+describe("link suggestions", () => {
+  const login = (title: string, fields: Partial<ItemView> = {}): MockItem => ({
+    view: mockItemView(title, fields),
+  });
+  const pairs = (view: LinkSuggestions) =>
+    view.suggestions.map((s) => [s.item_id, s.entry_id, s.confidence, s.ambiguous]);
+
+  it("reads Chinese written against Latin letters, and two Chinese characters, as words", async () => {
+    const github = mockEntry("GitHub", "octocat");
+    const jd = mockEntry("京东", "me");
+    const cloud = mockEntry("云", "");
+    const bank = mockEntry("银行", "");
+    const items = [
+      login("GitHub账号", { username: "octocat" }),
+      login("京东 购物", { username: "me" }),
+      // One Chinese character says too little, and a part of a run of them is no word.
+      login("云 服务", { username: "you" }),
+      login("网上银行", { username: "you" }),
+    ];
+    const backend = new MockBackend({ passwords: true, entries: [github, jd, cloud, bank], items });
+    const view = await backend.dispatch({ command: "link_suggestions" });
+    expect(pairs(view)).toEqual([
+      [items[0]?.view.id, github.view.id, "high", false],
+      [items[1]?.view.id, jd.view.id, "high", false],
+    ]);
+  });
+
+  it("suggests by the issuer and the account, high and medium ticked, low not", async () => {
+    const github = mockEntry("GitHub", "octocat");
+    const aws = mockEntry("aws.amazon.com", "");
+    const game = mockEntry("Game", "player-one");
+    const proton = mockEntry("Proton Mail", "alex@proton.me");
+    const items = [
+      // The title names the issuer and the user name is the account.
+      login("GitHub", { username: "octocat" }),
+      // The issuer's site is the login's; the code has no account.
+      login("Console", {
+        username: "root",
+        urls: [{ url: "https://signin.aws.amazon.com", matching: "host" }],
+      }),
+      // Only the account is the same, and no other login could be the code's.
+      login("Steam", {
+        username: "Player-One ",
+        urls: [{ url: "https://store.steampowered.com", matching: "domain" }],
+      }),
+      // The issuer's words are a run of the title's, the email address the account.
+      login("Proton Mail (personal)", { email: "alex@proton.me" }),
+      // Linked already: nothing for it.
+      login("GitHub (work)", { username: "octocat", totp_entry: github.view.id }),
+    ];
+    const backend = new MockBackend({
+      passwords: true,
+      entries: [github, aws, game, proton],
+      items,
+    });
+    const view = await backend.dispatch({ command: "link_suggestions" });
+    const id = (i: number) => items[i]?.view.id;
+    expect(view).toEqual({
+      suggestions: [
+        {
+          item_id: id(0),
+          entry_id: github.view.id,
+          confidence: "high",
+          ambiguous: false,
+          selected_by_default: true,
+        },
+        {
+          item_id: id(3),
+          entry_id: proton.view.id,
+          confidence: "high",
+          ambiguous: false,
+          selected_by_default: true,
+        },
+        {
+          item_id: id(1),
+          entry_id: aws.view.id,
+          confidence: "medium",
+          ambiguous: false,
+          selected_by_default: true,
+        },
+        {
+          item_id: id(2),
+          entry_id: game.view.id,
+          confidence: "low",
+          ambiguous: false,
+          selected_by_default: false,
+        },
+      ],
+      ignored: 0,
+    });
+  });
+
+  it("marks a login with several codes of its best level ambiguous, and ticks none of them", async () => {
+    const personal = mockEntry("Google", "");
+    const work = mockEntry("google", "");
+    const outlook = mockEntry("Microsoft", "me@outlook.com");
+    const anyMicrosoft = mockEntry("Microsoft", "");
+    const other = mockEntry("Twitter", "someone-else");
+    const items = [
+      login("Google"),
+      // High beats medium: only the code of its account is suggested.
+      login("Microsoft", { email: "Me@Outlook.com" }),
+      // Same site, another account: no pair, and no low one either.
+      login("Twitter", {
+        username: "me",
+        urls: [{ url: "https://twitter.com", matching: "domain" }],
+      }),
+      // A link to an account that is gone counts as none.
+      login("google", { totp_entry: "gone" }),
+    ];
+    const backend = new MockBackend({
+      passwords: true,
+      entries: [personal, work, outlook, anyMicrosoft, other],
+      items,
+    });
+    const view = await backend.dispatch({ command: "link_suggestions" });
+    const [google, microsoft, , dangling] = items.map((i) => i.view.id);
+    // By level, then by login (its rows together), then by account.
+    expect(pairs(view)).toEqual([
+      [microsoft, outlook.view.id, "high", false],
+      [google, personal.view.id, "medium", true],
+      [google, work.view.id, "medium", true],
+      [dangling, personal.view.id, "medium", true],
+      [dangling, work.view.id, "medium", true],
+    ]);
+    expect(view.suggestions.map((s) => s.selected_by_default)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("suggests a login by its account alone only when nothing else could be the code's", async () => {
+    const google = mockEntry("Google", "alex@gmail.com");
+    const proton = mockEntry("Proton", "alex@proton.me");
+    const bank = mockEntry("Bank", "6222 1234");
+    const backend = new MockBackend({
+      passwords: true,
+      entries: [google, proton, bank],
+      items: [
+        // The Google account has its login: Netflix's same address suggests nothing.
+        login("Google", { email: "alex@gmail.com", totp_entry: google.view.id }),
+        login("Netflix", { email: "alex@gmail.com" }),
+        // One address for two logins: neither is suggested.
+        login("Mail", { email: "alex@proton.me" }),
+        login("Calendar", { email: "alex@proton.me" }),
+        // A read-only login (a later Lockra's) has the bank code's issuer: the code has its
+        // partner, so the card login is not suggested by its account, and the read-only login is
+        // never suggested itself. A bank card is no login at all.
+        login("Bank", { kind: "bank_card", read_only: true }),
+        login("Bank", { username: "6222 1234", read_only: true }),
+        login("招商银行", { username: "6222 1234" }),
+      ],
+    });
+    expect(await backend.dispatch({ command: "link_suggestions" })).toEqual({
+      suggestions: [],
+      ignored: 0,
+    });
+  });
+
+  it("forgets the ignored pairs on this device until they are restored", async () => {
+    const github = mockEntry("GitHub", "octocat");
+    const gitlab = mockEntry("GitLab", "octocat");
+    const items = [login("GitHub", { username: "octocat" }), login("GitLab")];
+    const backend = new MockBackend({ passwords: true, entries: [github, gitlab], items });
+    const { events } = recorder(backend);
+    const [first, second] = (await backend.dispatch({ command: "link_suggestions" })).suggestions;
+    const pair = { item_id: first?.item_id ?? "", entry_id: first?.entry_id ?? "" };
+    const rev = (await backend.getState()).items_rev;
+    // Twice in one call, once more later, and a pair of a login that does not exist: one kept.
+    await backend.dispatch({
+      command: "link_suggestions_ignore",
+      links: [pair, pair, { item_id: "nobody", entry_id: github.view.id }],
+    });
+    await backend.dispatch({ command: "link_suggestions_ignore", links: [pair] });
+    let view = await backend.dispatch({ command: "link_suggestions" });
+    expect(view.suggestions).toEqual([second]);
+    expect(view.ignored).toBe(1);
+    // The list of logins did not change, the state did (the core saved its view).
+    expect((await backend.getState()).items_rev).toBe(rev);
+    expect(events.filter((e) => e.type === "state")).toHaveLength(1);
+    // Locked and unlocked again, still ignored.
+    await backend.dispatch({ command: "vault_lock" });
+    expect(await errorCode(backend.dispatch({ command: "link_suggestions" }))).toBe("locked");
+    await backend.dispatch({ command: "vault_unlock", password: MOCK_PASSWORD });
+    expect((await backend.dispatch({ command: "link_suggestions" })).ignored).toBe(1);
+    await backend.dispatch({ command: "link_suggestions_restore" });
+    view = await backend.dispatch({ command: "link_suggestions" });
+    expect(view.suggestions.map((s) => s.item_id)).toEqual([pair.item_id, second?.item_id]);
+    expect(view.ignored).toBe(0);
+    // Nothing to restore: nothing written.
+    const before = events.length;
+    await backend.dispatch({ command: "link_suggestions_restore" });
+    expect(events).toHaveLength(before);
+    const many = Array.from({ length: 10_001 }, () => pair);
+    expect(
+      await errorCode(backend.dispatch({ command: "link_suggestions_ignore", links: many })),
+    ).toBe("item_invalid");
+  });
+
+  it("links the chosen pairs and skips the ones that no longer apply", async () => {
+    const github = mockEntry("GitHub", "octocat");
+    const aws = mockEntry("AWS", "root");
+    const game = mockEntry("Game", "player-one");
+    const items = [
+      login("GitHub", { username: "octocat" }),
+      login("AWS", { username: "root" }),
+      login("Steam", { username: "player-one" }),
+      login("Linked", { totp_entry: github.view.id }),
+      login("Later", { read_only: true }),
+      login("Card", { kind: "bank_card", read_only: true }),
+    ];
+    const backend = new MockBackend({
+      passwords: true,
+      entries: [github, aws, game],
+      items,
+      now: () => 1_800_000_000_000,
+    });
+    const [gh = "", awsLogin = "", steam = "", linked = "", later = "", card = ""] = items.map(
+      (i) => i.view.id,
+    );
+    const rev = (await backend.getState()).items_rev;
+    // Two pairs for one login: refused, nothing linked.
+    expect(
+      await errorCode(
+        backend.dispatch({
+          command: "link_suggestions_apply",
+          links: [
+            { item_id: gh, entry_id: github.view.id },
+            { item_id: gh, entry_id: aws.view.id },
+          ],
+        }),
+      ),
+    ).toBe("item_invalid");
+    expect(
+      await errorCode(
+        backend.dispatch({
+          command: "link_suggestions_apply",
+          links: Array.from({ length: 10_001 }, (_, n) => ({
+            item_id: String(n),
+            entry_id: github.view.id,
+          })),
+        }),
+      ),
+    ).toBe("item_invalid");
+    // Nothing that applies: nothing written.
+    expect(
+      await backend.dispatch({
+        command: "link_suggestions_apply",
+        links: [
+          { item_id: "gone", entry_id: github.view.id },
+          { item_id: steam, entry_id: "gone" },
+          { item_id: linked, entry_id: github.view.id },
+          { item_id: later, entry_id: github.view.id },
+          { item_id: card, entry_id: github.view.id },
+        ],
+      }),
+    ).toEqual({ linked: 0, skipped: 5 });
+    expect((await backend.getState()).items_rev).toBe(rev);
+    expect(
+      await backend.dispatch({
+        command: "link_suggestions_apply",
+        links: [
+          { item_id: gh, entry_id: github.view.id },
+          { item_id: awsLogin, entry_id: aws.view.id },
+        ],
+      }),
+    ).toEqual({ linked: 2, skipped: 0 });
+    expect((await backend.getState()).items_rev).toBeGreaterThan(rev);
+    const list = await backend.dispatch({ command: "items_list" });
+    expect(list.slice(0, 2).map((i) => i.totp_entry)).toEqual([github.view.id, aws.view.id]);
+    expect(list.slice(0, 2).map((i) => i.updated_at_ms)).toEqual([
+      1_800_000_000_000, 1_800_000_000_000,
+    ]);
+    expect(pairs(await backend.dispatch({ command: "link_suggestions" }))).toEqual([
+      [steam, game.view.id, "low", false],
+    ]);
+  });
+
+  it("is password management's, and the vault's once open", async () => {
+    const off = new MockBackend({ entries: [mockEntry("GitHub", "octocat")] });
+    const commands: UiCommand[] = [
+      { command: "link_suggestions" },
+      { command: "link_suggestions_apply", links: [] },
+      { command: "link_suggestions_ignore", links: [] },
+      { command: "link_suggestions_restore" },
+    ];
+    for (const command of commands)
+      expect(await errorCode(off.dispatch(command))).toBe("feature_unavailable");
+    const none = new MockBackend({ passwords: true });
+    expect(await errorCode(none.dispatch({ command: "link_suggestions_restore" }))).toBe(
+      "no_vault",
+    );
   });
 });

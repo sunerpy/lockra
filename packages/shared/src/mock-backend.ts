@@ -55,6 +55,11 @@ import {
   type ItemRevealed,
   type ItemView,
   type JoinSource,
+  type LinkConfidence,
+  type LinkOutcome,
+  type LinkPair,
+  type LinkSuggestion,
+  type LinkSuggestions,
   MARK_CHARS,
   MAX_DEVICE_NAME_CHARS,
   type Notice,
@@ -844,6 +849,243 @@ function parseOtpauth(
   };
 }
 
+// ---- link suggestions (lockra-core `links.rs`) ----------------------------------------------------
+
+/** The most pairs one link command takes, and the most ignored pairs this device keeps (the
+ *  oldest dropped first), as in the core. */
+const MAX_LINK_PAIRS = 10_000;
+const MAX_IGNORED_LINKS = 1000;
+
+const ALPHANUMERIC = /[\p{Alphabetic}\p{N}]/u;
+const NOT_ALPHANUMERIC = /[^\p{Alphabetic}\p{N}]+/u;
+
+/** A name as the matching compares it: its letters and digits, in lowercase. */
+function nameKey(text: string): string {
+  return Array.from(text)
+    .filter((ch) => ALPHANUMERIC.test(ch))
+    .join("")
+    .toLowerCase();
+}
+
+/** A character of the scripts written without spaces between words (Hangul Jamo, the CJK
+ *  radicals, kana, Bopomofo, the CJK ideographs, Hangul syllables): the core's ranges. */
+function wide(ch: string): boolean {
+  const c = ch.codePointAt(0) ?? 0;
+  return (
+    (c >= 0x1100 && c <= 0x11ff) ||
+    (c >= 0x2e80 && c <= 0x2fdf) ||
+    (c >= 0x3040 && c <= 0x30ff) ||
+    (c >= 0x3100 && c <= 0x31bf) ||
+    (c >= 0x3400 && c <= 0x4dbf) ||
+    (c >= 0x4e00 && c <= 0x9fff) ||
+    (c >= 0xac00 && c <= 0xd7af) ||
+    (c >= 0xf900 && c <= 0xfaff) ||
+    (c >= 0x20000 && c <= 0x3ffff)
+  );
+}
+
+/** A name's words: the text split where it is neither a letter nor a digit, and where Chinese,
+ *  Japanese or Korean text meets other letters (`GitHub账号`: `github`, `账号`), in lowercase. */
+function nameWords(text: string): string[] {
+  const words: string[] = [];
+  for (const part of text.split(NOT_ALPHANUMERIC)) {
+    let word = "";
+    for (const ch of Array.from(part)) {
+      if (word !== "" && wide(ch) !== wide(Array.from(word).at(-1) ?? "")) {
+        words.push(word.toLowerCase());
+        word = "";
+      }
+      word += ch;
+    }
+    if (word !== "") words.push(word.toLowerCase());
+  }
+  return words;
+}
+
+/** How much a name says: a Chinese, Japanese or Korean character counts as two letters. */
+function nameWeight(key: string): number {
+  return Array.from(key).reduce((n, ch) => n + (wide(ch) ? 2 : 1), 0);
+}
+
+function accountKey(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/** A saved address's site and the names its host gives. The core reads the Public Suffix List;
+ *  the mock does not, and takes the last two labels of the host as the site
+ *  (`signin.aws.amazon.com` → `amazon.com`) and every label but the last as a name (`signin`,
+ *  `aws`, `amazon`). An IP address or a host of one label is a site and a name of its own. The two
+ *  differ for a suffix of two labels (`example.co.uk`), which the samples do not use. */
+function linkSite(text: string): { site: string; names: string[] } | null {
+  const trimmed = text.trim();
+  const schemed = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
+  let url: URL;
+  try {
+    url = new URL(schemed ? trimmed : `https://${trimmed}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  // Text without a scheme names no user (`mailto:me@example.com` is no host).
+  if (!schemed && (url.username !== "" || url.password !== "")) return null;
+  const host = url.hostname.replace(/\.$/, "");
+  const labels = host.split(".");
+  if (host === "" || labels.includes("")) return null;
+  if (host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host) || labels.length < 2)
+    return { site: host, names: [host] };
+  return { site: labels.slice(-2).join("."), names: labels.slice(0, -1) };
+}
+
+/** A login as the matching sees it. */
+interface LinkLogin {
+  view: ItemView;
+  titleKey: string;
+  titleWords: string[];
+  sites: { site: string; names: string[] }[];
+  /** Its user name and email address, the ones it has. */
+  accounts: string[];
+}
+
+/** A code account as the matching sees it. */
+interface LinkCode {
+  view: EntryView;
+  issuerKey: string;
+  issuerWords: string[];
+  /** The site its issuer names, when the issuer reads as an address (`aws.amazon.com`). */
+  issuerSite: string | null;
+  account: string;
+}
+
+function linkLogin(view: ItemView): LinkLogin {
+  return {
+    view,
+    titleKey: nameKey(view.title),
+    titleWords: nameWords(view.title),
+    sites: view.urls.flatMap((rule) => {
+      const site = rule.matching === "regex" ? null : linkSite(rule.url);
+      return site === null ? [] : [site];
+    }),
+    accounts: [view.username, view.email].map(accountKey).filter((a) => a !== ""),
+  };
+}
+
+function linkCode(view: EntryView): LinkCode {
+  return {
+    view,
+    issuerKey: nameKey(view.issuer),
+    issuerWords: nameWords(view.issuer),
+    issuerSite: view.issuer.includes(".") ? (linkSite(view.issuer)?.site ?? null) : null,
+    account: accountKey(view.account),
+  };
+}
+
+/** `needle` stands in `haystack` word for word, one after the other. */
+function wordRun(needle: readonly string[], haystack: readonly string[]): boolean {
+  for (let at = 0; needle.length > 0 && at + needle.length <= haystack.length; at += 1)
+    if (needle.every((word, i) => haystack[at + i] === word)) return true;
+  return false;
+}
+
+/** The code's issuer names the login: its site, a label of a site's host, its title, or the words
+ *  of one standing in the other (three characters at least). */
+function siteMatch(login: LinkLogin, code: LinkCode): boolean {
+  if (code.issuerKey === "") return false;
+  return (
+    login.sites.some((s) => s.site === code.issuerSite) ||
+    login.sites.some((s) => s.names.some((name) => nameKey(name) === code.issuerKey)) ||
+    (login.titleKey !== "" && login.titleKey === code.issuerKey) ||
+    (nameWeight(code.issuerKey) >= 3 && wordRun(code.issuerWords, login.titleWords)) ||
+    (nameWeight(login.titleKey) >= 3 && wordRun(login.titleWords, code.issuerWords))
+  );
+}
+
+/** How the code's account stands to the login's: one of them, one side without any, or other. */
+function accountRelation(login: LinkLogin, code: LinkCode): "equal" | "one_empty" | "differ" {
+  if (code.account !== "" && login.accounts.includes(code.account)) return "equal";
+  if (code.account === "" || login.accounts.length === 0) return "one_empty";
+  return "differ";
+}
+
+function linkKey(item: string, entry: string): string {
+  return `${item} ${entry}`;
+}
+
+const LEVELS: readonly LinkConfidence[] = ["high", "medium", "low"];
+
+function byText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** The core's suggestions: for each login of kind `login` that may change and has no live link,
+ *  the codes of its best level (high: the issuer names it and the account is one of its own;
+ *  medium: the issuer names it and one side has no account; low: only the account is the same,
+ *  for a code nothing else names or links, and only one such pair for the login and for the code),
+ *  without the pairs in `ignored`. */
+function suggestLinks(
+  items: readonly ItemView[],
+  entries: readonly EntryView[],
+  ignored: ReadonlySet<string>,
+): LinkSuggestion[] {
+  const codes = entries.map(linkCode);
+  const logins = items.filter((i) => i.kind === "login").map(linkLogin);
+  const live = new Set(entries.map((e) => e.id));
+  const partnered = new Set(
+    codes
+      .filter((c) => logins.some((l) => l.view.totp_entry === c.view.id || siteMatch(l, c)))
+      .map((c) => c.view.id),
+  );
+  const rows: { login: LinkLogin; code: LinkCode; level: LinkConfidence; ambiguous: boolean }[] =
+    [];
+  const low: { login: LinkLogin; code: LinkCode }[] = [];
+  for (const login of logins) {
+    const linked = login.view.totp_entry !== null && live.has(login.view.totp_entry);
+    if (login.view.read_only || linked) continue;
+    const open = codes.filter((c) => !ignored.has(linkKey(login.view.id, c.view.id)));
+    const named = (relation: "equal" | "one_empty") =>
+      open.filter((c) => siteMatch(login, c) && accountRelation(login, c) === relation);
+    const high = named("equal");
+    const [level, best] =
+      high.length > 0 ? ["high" as const, high] : ["medium" as const, named("one_empty")];
+    for (const code of best) rows.push({ login, code, level, ambiguous: best.length > 1 });
+    if (best.length > 0) continue;
+    for (const code of open)
+      if (
+        !siteMatch(login, code) &&
+        accountRelation(login, code) === "equal" &&
+        !partnered.has(code.view.id)
+      )
+        low.push({ login, code });
+  }
+  // One shared email address suggests nothing: a low pair stands alone for its login and its code.
+  const count = (key: (p: (typeof low)[number]) => string) => {
+    const counts = new Map<string, number>();
+    for (const pair of low) counts.set(key(pair), (counts.get(key(pair)) ?? 0) + 1);
+    return counts;
+  };
+  const perLogin = count((p) => p.login.view.id);
+  const perCode = count((p) => p.code.view.id);
+  for (const pair of low)
+    if (perLogin.get(pair.login.view.id) === 1 && perCode.get(pair.code.view.id) === 1)
+      rows.push({ ...pair, level: "low", ambiguous: false });
+  // oxlint-disable-next-line unicorn/no-array-sort
+  rows.sort(
+    (a, b) =>
+      LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) ||
+      byText(a.login.view.title.toLowerCase(), b.login.view.title.toLowerCase()) ||
+      byText(a.login.view.id, b.login.view.id) ||
+      byText(a.code.view.issuer.toLowerCase(), b.code.view.issuer.toLowerCase()) ||
+      byText(a.code.view.account.toLowerCase(), b.code.view.account.toLowerCase()) ||
+      byText(a.code.view.id, b.code.view.id),
+  );
+  return rows.map((row) => ({
+    item_id: row.login.view.id,
+    entry_id: row.code.view.id,
+    confidence: row.level,
+    ambiguous: row.ambiguous,
+    selected_by_default: row.level !== "low" && !row.ambiguous,
+  }));
+}
+
 export class MockBackend implements Backend {
   private state: UiState;
   /** Entries kept aside while locked (the real core keeps them encrypted). */
@@ -891,6 +1133,9 @@ export class MockBackend implements Backend {
   private generated: { password: string; site: string | null } | null = null;
   private generatedHistory: GeneratedPastView[] = [];
   private itemFolds: string[] = [];
+  /** The link suggestions this device was told to ignore, the oldest first (the core keeps them in
+   *  the vault's local part). */
+  private ignoredLinks: { item: string; entry: string }[] = [];
   private browser: Pick<BrowserView, "paired" | "pairing" | "confirms" | "policy" | "activity">;
   /** The browsers whose manifests the mock's shell has written. */
   private manifests = new Set<BrowserId>();
@@ -1849,6 +2094,20 @@ export class MockBackend implements Backend {
         this.changed();
         return null;
       }
+      case "link_suggestions":
+        return this.linkSuggestions();
+      case "link_suggestions_apply":
+        return this.linkApply(command.links);
+      case "link_suggestions_ignore":
+        this.linkIgnore(command.links);
+        return null;
+      case "link_suggestions_restore":
+        this.requirePasswords();
+        if (this.ignoredLinks.length > 0) {
+          this.ignoredLinks = [];
+          this.changed();
+        }
+        return null;
       case "browser_pair_approve": {
         this.requireBrowser();
         const request = this.browser.pairing.find((p) => p.id === command.id);
@@ -2933,6 +3192,71 @@ export class MockBackend implements Backend {
     view.updated_at_ms = this.now();
     this.itemsChanged();
     return null;
+  }
+
+  /** The link suggestions without the ignored pairs, and how many of those it would list. */
+  private linkSuggestions(): LinkSuggestions {
+    this.requirePasswords();
+    const items = this.items.map((i) => i.view);
+    const stored = new Set(this.ignoredLinks.map((p) => linkKey(p.item, p.entry)));
+    const every = suggestLinks(items, this.state.entries, new Set());
+    return {
+      suggestions: suggestLinks(items, this.state.entries, stored),
+      ignored: every.filter((s) => stored.has(linkKey(s.item_id, s.entry_id))).length,
+    };
+  }
+
+  /** Each login to its account, in one write; a pair that no longer applies is counted out. */
+  private linkApply(links: readonly LinkPair[]): LinkOutcome {
+    this.requirePasswords();
+    if (links.length > MAX_LINK_PAIRS || new Set(links.map((l) => l.item_id)).size < links.length)
+      throw new LockraError("item_invalid");
+    const live = new Set(this.state.entries.map((e) => e.id));
+    let linked = 0;
+    for (const link of links) {
+      const view = this.items.find((i) => i.view.id === link.item_id)?.view;
+      if (
+        view === undefined ||
+        view.kind !== "login" ||
+        view.read_only ||
+        (view.totp_entry !== null && live.has(view.totp_entry)) ||
+        !live.has(link.entry_id)
+      )
+        continue;
+      view.totp_entry = link.entry_id;
+      view.updated_at_ms = this.now();
+      linked += 1;
+    }
+    if (linked > 0) this.itemsChanged();
+    return { linked, skipped: links.length - linked };
+  }
+
+  /** Stop suggesting these pairs on this device; saved (and the state sent) when the list
+   *  changed. */
+  private linkIgnore(links: readonly LinkPair[]): void {
+    this.requirePasswords();
+    if (links.length > MAX_LINK_PAIRS) throw new LockraError("item_invalid");
+    const before = JSON.stringify(this.ignoredLinks);
+    for (const link of links) {
+      const known =
+        this.items.some((i) => i.view.id === link.item_id) &&
+        this.state.entries.some((e) => e.id === link.entry_id);
+      const kept = this.ignoredLinks.some(
+        (p) => p.item === link.item_id && p.entry === link.entry_id,
+      );
+      if (known && !kept) this.ignoredLinks.push({ item: link.item_id, entry: link.entry_id });
+    }
+    // As every write of the list: the pairs whose login or account is gone, or whose login has a
+    // live link now, go; the newest are kept.
+    const live = new Set(this.state.entries.map((e) => e.id));
+    this.ignoredLinks = this.ignoredLinks
+      .filter((p) => {
+        const view = this.items.find((i) => i.view.id === p.item)?.view;
+        const linked = view?.totp_entry != null && live.has(view.totp_entry);
+        return view !== undefined && live.has(p.entry) && !linked;
+      })
+      .slice(-MAX_IGNORED_LINKS);
+    if (JSON.stringify(this.ignoredLinks) !== before) this.changed();
   }
 
   private itemReveal(

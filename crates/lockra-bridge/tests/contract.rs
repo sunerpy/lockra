@@ -22,8 +22,8 @@ use lockra_core::ui::{
 use lockra_core::{
     AccountColor, ActivityEvent, ActivityView, AutofillChoice, BrowserPolicy, BrowserView, ConfirmAction, ConfirmReason, ConfirmView, ConflictView, Core,
     CoreConfig, CoreError, EntryView, ErrorCode, ExportCompat, FieldView, FrameRule, GeneratedPastView, GeneratedView, GeneratorOptions, ItemRevealed,
-    ItemView, KdfCost, Lenient, LoginOutcome, Matching, Outcome, PairRequestView, PairedView, PassphraseOptions, PastView, PinnedGroup, Ports, Protection,
-    Purpose, Refusal, RevealedField, ScoreView, SiteRuleView, Tri, UrlView,
+    ItemView, KdfCost, Lenient, LinkConfidence, LinkOutcome, LinkSuggestion, LinkSuggestions, LoginOutcome, Matching, Outcome, PairRequestView, PairedView,
+    PassphraseOptions, PastView, PinnedGroup, Ports, Protection, Purpose, Refusal, RevealedField, ScoreView, SiteRuleView, Tri, UrlView,
 };
 use lockra_otp::{Algorithm, Digits, OtpKind, Period};
 use lockra_transfer::{Incompatible, Origin, RejectReason};
@@ -491,6 +491,13 @@ fn commands() -> Vec<Value> {
         json!({"command": "site_rule_add", "kind": "equivalent", "domains": ["example.com", "example.co.uk"]}),
         json!({"command": "site_rule_remove", "id": id(30).to_string()}),
         json!({"command": "view_collapse_items", "groups": ["", "Work"]}),
+        json!({"command": "link_suggestions"}),
+        // The ticked suggestions at once; one login a pair.
+        json!({"command": "link_suggestions_apply", "links": [
+            {"item_id": id(20).to_string(), "entry_id": entry_id}, {"item_id": id(24).to_string(), "entry_id": id(3).to_string()}
+        ]}),
+        json!({"command": "link_suggestions_ignore", "links": [{"item_id": id(24).to_string(), "entry_id": id(4).to_string()}]}),
+        json!({"command": "link_suggestions_restore"}),
         json!({"command": "browser_pair_approve", "id": id(40).to_string(), "password": "a new password"}),
         json!({"command": "browser_pair_deny", "id": id(40).to_string()}),
         json!({"command": "browser_fill_confirm", "id": id(41).to_string(), "reason": "fill Bank in Firefox"}),
@@ -873,6 +880,17 @@ fn response_fixtures() {
                 GeneratedPastView { password: "plaza-ribbon-onward-lucky-cosmic-fable".into(), at_ms: T0 - 3_600_000, site: None },
             ],
             "password_score": ScoreView { score: 1, warning: Some("common".into()) },
+            // One of each level: a login with two codes of one level picks one, and none is ticked.
+            "link_suggestions": LinkSuggestions {
+                suggestions: vec![
+                    LinkSuggestion { item_id: id(20), entry_id: id(1), confidence: LinkConfidence::High, ambiguous: false, selected_by_default: true },
+                    LinkSuggestion { item_id: id(24), entry_id: id(3), confidence: LinkConfidence::Medium, ambiguous: true, selected_by_default: false },
+                    LinkSuggestion { item_id: id(24), entry_id: id(4), confidence: LinkConfidence::Medium, ambiguous: true, selected_by_default: false },
+                    LinkSuggestion { item_id: id(26), entry_id: id(2), confidence: LinkConfidence::Low, ambiguous: false, selected_by_default: false },
+                ],
+                ignored: 2,
+            },
+            "link_outcome": LinkOutcome { linked: 2, skipped: 1 },
             "password_score_strong": ScoreView { score: 4, warning: None },
             "codes_frame": codes,
             "codes_frame_locked": CodesFrame { at_ms: T0, codes: Vec::new() },
@@ -919,6 +937,7 @@ fn secret_views_are_flagged_for_the_shell() {
     assert!(parse(json!({"command": "generator_generate", "options": {"kind": "passphrase"}})).shows_secret());
     assert!(parse(json!({"command": "generator_history_reveal", "reason": "x"})).shows_secret());
     assert!(!parse(json!({"command": "items_list"})).shows_secret());
+    assert!(!parse(json!({"command": "link_suggestions"})).shows_secret(), "ids and levels only");
     assert!(!parse(json!({"command": "item_copy", "id": id(20), "part": {"type": "password"}})).shows_secret(), "the clipboard, not the webview");
     assert!(!parse(json!({"command": "sync_now"})).shows_secret());
     assert!(!parse(json!({"command": "app_state"})).shows_secret());
@@ -1042,6 +1061,18 @@ async fn dispatch_answers_and_leaks_nothing() {
     let rule = run(json!({"command": "app_state"})).await.unwrap()["site_rules"][0]["id"].clone();
     ok(run(json!({"command": "site_rule_remove", "id": rule})).await, &mut answers);
     ok(run(json!({"command": "view_collapse_items", "groups": ["", "Gone"]})).await, &mut answers);
+    // The GitHub login and the GitHub account: suggested, ignored, shown again, then linked.
+    let suggested = ok(run(json!({"command": "link_suggestions"})).await, &mut answers);
+    assert_eq!(
+        suggested["suggestions"][0],
+        json!({"item_id": item_id, "entry_id": entry_id, "confidence": "high", "ambiguous": false, "selected_by_default": true})
+    );
+    let links = json!([{"item_id": item_id, "entry_id": entry_id}]);
+    ok(run(json!({"command": "link_suggestions_ignore", "links": links})).await, &mut answers);
+    assert_eq!(ok(run(json!({"command": "link_suggestions"})).await, &mut answers)["ignored"], 1);
+    ok(run(json!({"command": "link_suggestions_restore"})).await, &mut answers);
+    let linked = ok(run(json!({"command": "link_suggestions_apply", "links": links})).await, &mut answers);
+    assert_eq!(linked, json!({"linked": 1, "skipped": 0}));
     // The browser extension's commands, without an extension: what can run does, the rest says why.
     for command in [
         json!({"command": "browser_resume"}),

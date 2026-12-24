@@ -781,12 +781,26 @@ pub(crate) struct ItemListView {
     /// The groups folded in the list ("" for the items in no group).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collapsed_groups: Vec<String>,
+    /// The suggested links the user ignored here, oldest first, at most
+    /// [`crate::links::MAX_IGNORED_LINKS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored_links: Vec<IgnoredLink>,
 }
 
 impl ItemListView {
     pub(crate) fn is_empty(&self) -> bool {
-        self.collapsed_groups.is_empty()
+        self.collapsed_groups.is_empty() && self.ignored_links.is_empty()
     }
+}
+
+/// A suggested link between a login and an account the user chose not to see again on this
+/// device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct IgnoredLink {
+    /// The login.
+    pub item: Uuid,
+    /// The account (an entry's id).
+    pub entry: Uuid,
 }
 
 /// A new write id: 64 random bits (the two halves of a random UUID, whose fixed bits sit at

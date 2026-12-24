@@ -436,6 +436,11 @@ async fn nothing_of_it_answers_while_password_management_is_off() {
     assert_eq!(code_err(h.core.site_rule_add(SiteRuleKind::NeverSave, &["a.example".into()])), off);
     assert_eq!(code_err(h.core.site_rule_remove(id)), off);
     assert_eq!(code_err(h.core.collapse_item_groups(Vec::new())), off);
+    let pairs = [crate::LinkPair { item_id: id, entry_id: id }];
+    assert_eq!(code_err(h.core.link_suggestions()), off);
+    assert_eq!(code_err(h.core.link_suggestions_apply(&pairs)), off);
+    assert_eq!(code_err(h.core.link_suggestions_ignore(&pairs)), off);
+    assert_eq!(code_err(h.core.link_suggestions_restore()), off);
 }
 
 #[tokio::test(start_paused = true)]
