@@ -145,6 +145,12 @@ once; an **Account matches** suggestion waits until you tick it. When a login co
 codes at its level, each of its rows shows **Several candidates** and none is ticked: tick the one
 that belongs to the login, and its other rows are unticked.
 
+The search box above the list finds suggestions by the login's title, user name, email address and
+sites, and by the account's service and account name; the level buttons below it show one level
+only. **Select all**, **Select none** and **Link selected (N)** act on the suggestions shown; the
+ones the search hides keep their ticks and come back when it is cleared. When no suggestion
+matches, **Clear filters** shows them all again.
+
 **Link** links the code of one row, and **Ignore** takes the row out of the list. A code linked
 here is linked as with **Link a code…**, and syncs with the login. Ignored suggestions are kept on
 this computer only: they are not synced and not in backups. **Show N ignored** puts them all back

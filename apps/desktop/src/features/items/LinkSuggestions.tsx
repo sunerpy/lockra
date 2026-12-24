@@ -1,16 +1,23 @@
 // 关联建议, on the desktop only: the logins without a code and the code accounts that look like their
-// own, as the core finds them by the code's issuer and account (`link_suggestions`). The user links
-// the ticked ones at once, or links or ignores one at a time; an ignored pair stays ignored on this
-// device until it is brought back. The phone links one login at a time, in its edit page.
+// own, as the core finds them by the code's issuer and account (`link_suggestions`). A search and the
+// levels narrow the list; the user links the ticked ones shown at once, or links or ignores one at a
+// time; an ignored pair stays ignored on this device until it is brought back. The phone links one
+// login at a time, in its edit page.
 import {
+  ALL_LINK_LEVELS,
   type AccountColor,
   type LinkConfidence,
+  type LinkLevelFilter,
   type LinkPair,
+  type LinkRow,
   type LinkSuggestion,
   type LinkSuggestions,
   entryLabel,
+  filterLinkRows,
+  isLinkLevelFilter,
   itemAccount,
   itemName,
+  linkLevelCounts,
 } from "@lockra/shared";
 import {
   Badge,
@@ -19,7 +26,9 @@ import {
   Dialog,
   EmptyState,
   EntryAvatar,
+  FilterChips,
   Icon,
+  Input,
   useBackend,
   useItems,
   useT,
@@ -109,7 +118,10 @@ export function LinkSuggestionsDialog({
   // A command on its way: 关联所选 shows its spinner, every other button waits.
   const [working, setWorking] = useState<"apply" | "row" | null>(null);
   const busy = working !== null;
-  const rows = useMemo(
+  // The search and the level shown; the ticks of the rows they hide stay.
+  const [query, setQuery] = useState("");
+  const [level, setLevel] = useState<LinkLevelFilter>(ALL_LINK_LEVELS);
+  const rows = useMemo<LinkRow[]>(
     () =>
       (view?.suggestions ?? []).flatMap((suggestion) => {
         // A login or an account gone since the answer, or a login linked since: its row waits
@@ -121,12 +133,18 @@ export function LinkSuggestionsDialog({
       }),
     [view, items, entries],
   );
+  const levels = useMemo(() => linkLevelCounts(rows), [rows]);
+  // A level that has no row left (all linked or ignored) shows them all again.
+  const shownLevel = levels.some((l) => l.level === level) ? level : ALL_LINK_LEVELS;
+  const visible = useMemo(() => filterLinkRows(rows, query, shownLevel), [rows, query, shownLevel]);
+  const filtered = query.trim() !== "" || shownLevel !== ALL_LINK_LEVELS;
   const isTicked = (s: LinkSuggestion) => chosen.get(pairKey(s)) ?? s.selected_by_default;
-  // One code a login, whatever the choices left from earlier answers say.
-  const ticked = rows.filter(
+  // The ticked rows shown, one code a login, whatever the choices left from earlier answers say:
+  // what 关联所选 links (as on the codes page, only what the search shows).
+  const ticked = visible.filter(
     (r, i) =>
       isTicked(r.suggestion) &&
-      !rows
+      !visible
         .slice(0, i)
         .some((o) => o.suggestion.item_id === r.suggestion.item_id && isTicked(o.suggestion)),
   );
@@ -146,14 +164,31 @@ export function LinkSuggestionsDialog({
   // A login linked or one of its rows ignored: its other rows are as the next answer suggests.
   const forget = (logins: readonly string[]) =>
     setChosen((current) => logins.reduce<ReadonlyMap<string, boolean>>(withoutLogin, current));
-  // 全选 leaves the choice between a login's codes to the user.
+  // 全选 and 全不选 take the rows shown; 全选 leaves the choice between a login's codes to the user.
   const selectAll = () =>
     setChosen((current) => {
       const next = new Map(current);
-      for (const r of rows) if (!r.suggestion.ambiguous) next.set(pairKey(r.suggestion), true);
+      for (const r of visible) if (!r.suggestion.ambiguous) next.set(pairKey(r.suggestion), true);
       return next;
     });
-  const selectNone = () => setChosen(new Map(rows.map((r) => [pairKey(r.suggestion), false])));
+  const selectNone = () =>
+    setChosen((current) => {
+      const next = new Map(current);
+      for (const r of visible) next.set(pairKey(r.suggestion), false);
+      return next;
+    });
+  const clearFilters = () => {
+    setQuery("");
+    setLevel(ALL_LINK_LEVELS);
+  };
+  const levelChips = [
+    { value: ALL_LINK_LEVELS, label: t("passwords.links.all"), count: rows.length },
+    ...levels.map((l) => ({
+      value: l.level,
+      label: t(`passwords.links.level.${l.level}`),
+      count: l.count,
+    })),
+  ];
 
   const run = async (kind: "apply" | "row", work: () => Promise<unknown>) => {
     setWorking(kind);
@@ -239,21 +274,65 @@ export function LinkSuggestionsDialog({
           </EmptyState>
         ) : (
           <>
+            <Input
+              type="search"
+              icon="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("passwords.links.search")}
+              aria-label={t("passwords.links.search")}
+              data-testid="link-suggestions-search"
+            />
+            {levels.length > 1 && (
+              <FilterChips
+                label={t("passwords.links.levelLabel")}
+                options={levelChips}
+                value={shownLevel}
+                onChange={(value) => {
+                  if (isLinkLevelFilter(value)) setLevel(value);
+                }}
+                data-testid="link-suggestions-levels"
+              />
+            )}
             <div className="flex items-center gap-3">
               <span
                 className="mono flex-1 text-[12px] text-fg-subtle"
                 data-testid="link-suggestions-count">
                 {t("passwords.links.selected", { n: ticked.length })}
               </span>
-              <Button variant="text" size="sm" onClick={selectAll} disabled={busy}>
+              <Button
+                variant="text"
+                size="sm"
+                onClick={selectAll}
+                disabled={busy || visible.length === 0}>
                 {t("codes.selectAll")}
               </Button>
-              <Button variant="text-muted" size="sm" onClick={selectNone} disabled={busy}>
+              <Button
+                variant="text-muted"
+                size="sm"
+                onClick={selectNone}
+                disabled={busy || visible.length === 0}>
                 {t("codes.selectNone")}
               </Button>
             </div>
+            {visible.length === 0 && filtered && (
+              <EmptyState
+                compact
+                icon="search"
+                title={t("passwords.links.noMatch")}
+                actions={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={clearFilters}
+                    data-testid="link-suggestions-clear">
+                    {t("passwords.links.clearFilters")}
+                  </Button>
+                }
+              />
+            )}
             <ul className="flex flex-col">
-              {rows.map(({ suggestion, item, entry }) => {
+              {visible.map(({ suggestion, item, entry }) => {
                 const login = itemName(item);
                 const code = entryLabel(entry.issuer, entry.account);
                 return (

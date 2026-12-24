@@ -686,6 +686,62 @@ describe("Link suggestions", () => {
     return within(screen.getByRole("dialog", { name: "关联建议" }));
   }
 
+  it("finds suggestions by search and level, and links only the ticked ones shown", async () => {
+    const vault = linkVault();
+    const { user, backend } = renderPasswords({ entries: vault.entries, items: vault.items });
+    await openPage(user);
+    const dialog = await openSuggestions(user);
+    const shown = () =>
+      screen
+        .queryAllByTestId("link-suggestion")
+        .map((line) => within(line).getByRole("checkbox").getAttribute("aria-label"));
+    const aws = "关联「AWS 控制台」和「AWS: root」";
+    const github = "关联「GitHub」和「GitHub: octocat」";
+    const steam = "关联「Steam」和「Game: player-one」";
+
+    // By the login's name or the code's account.
+    const search = dialog.getByRole("searchbox", { name: "搜索登录项或验证码…" });
+    await user.type(search, "octo");
+    expect(shown()).toEqual([github]);
+    expect(dialog.getByTestId("link-suggestions-count")).toHaveTextContent("已选 1 个");
+    await user.clear(search);
+    await user.type(search, "player");
+    expect(shown()).toEqual([steam]);
+
+    // Nothing found: one click shows every suggestion again.
+    await user.clear(search);
+    await user.type(search, "nowhere");
+    expect(shown()).toEqual([]);
+    expect(dialog.getByText("没有符合条件的建议")).toBeInTheDocument();
+    await user.click(dialog.getByTestId("link-suggestions-clear"));
+    expect(search).toHaveValue("");
+    expect(shown()).toHaveLength(5);
+
+    // One level at a time, with its count; 全选 ticks the rows shown, and the others keep theirs.
+    const levels = within(dialog.getByRole("radiogroup", { name: "按匹配程度筛选" }));
+    expect(levels.getByRole("radio", { name: "全部 5" })).toBeChecked();
+    await user.click(levels.getByRole("radio", { name: "仅账号一致 1" }));
+    expect(shown()).toEqual([steam]);
+    await user.click(dialog.getByRole("button", { name: "全选" }));
+    expect(ticked()).toEqual([steam]);
+    await user.click(levels.getByRole("radio", { name: "服务名称和账号一致 2" }));
+    expect(shown()).toEqual([aws, github]);
+    await user.click(within(suggestion("AWS 控制台", "AWS: root")).getByRole("checkbox"));
+    expect(ticked()).toEqual([github]);
+
+    // 关联所选 links what is ticked and shown: GitHub, not Steam behind the filter.
+    await user.click(dialog.getByTestId("link-suggestions-apply"));
+    await vi.waitFor(() => expect(lastCall(backend, "link_suggestions_apply")).toBeDefined());
+    const call = lastCall(backend, "link_suggestions_apply");
+    expect(call?.command === "link_suggestions_apply" ? call.links : []).toEqual([
+      { item_id: vault.id("GitHub"), entry_id: vault.github.view.id },
+    ]);
+    // Back to every level: Steam is still ticked, AWS still not.
+    await user.click(levels.getByRole("radio", { name: /^全部/ }));
+    await vi.waitFor(() => expect(shown()).not.toContain(github));
+    expect(ticked()).toEqual([steam]);
+  });
+
   it("keeps one code a login ticked across ignoring a row and bringing it back", async () => {
     const vault = linkVault();
     const { user, backend } = renderPasswords({ entries: vault.entries, items: vault.items });

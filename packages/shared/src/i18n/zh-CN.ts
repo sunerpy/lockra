@@ -318,6 +318,11 @@ export const zhCN = {
       intro:
         "按验证码的服务名称和账号，找出可能属于同一个账号的登录项。勾选的建议可以一次关联，也可以逐条关联或忽略。",
       level: { high: "服务名称和账号一致", medium: "服务名称一致", low: "仅账号一致" },
+      search: "搜索登录项或验证码…",
+      levelLabel: "按匹配程度筛选",
+      all: "全部",
+      noMatch: "没有符合条件的建议",
+      clearFilters: "清除筛选",
       ambiguous: "多个候选",
       ambiguousHint: "这个登录项有多个可能的验证码，请选择其中一个。",
       link: "关联",
