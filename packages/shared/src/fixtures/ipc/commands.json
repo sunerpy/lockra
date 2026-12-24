@@ -450,6 +450,34 @@
       ]
     },
     {
+      "command": "link_suggestions"
+    },
+    {
+      "command": "link_suggestions_apply",
+      "links": [
+        {
+          "entry_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001",
+          "item_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000014"
+        },
+        {
+          "entry_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000003",
+          "item_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000018"
+        }
+      ]
+    },
+    {
+      "command": "link_suggestions_ignore",
+      "links": [
+        {
+          "entry_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000004",
+          "item_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000018"
+        }
+      ]
+    },
+    {
+      "command": "link_suggestions_restore"
+    },
+    {
       "command": "browser_pair_approve",
       "id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000028",
       "password": "a new password"

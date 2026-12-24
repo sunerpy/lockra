@@ -105,8 +105,12 @@ pinned at the top, `{pinned_group}`: `{"type": "favorites"}`, `{"type": "group",
 `{"type": "ungrouped"}`, a kind this version cannot read being no pin; each is left out while
 empty: group names stay inside the encrypted file, never in `settings.json`), `generator_history`
 (the passwords the generator made here, `{password, at_ms, site?}`: secrets, in the vault file
-only) and `item_view` (the groups folded in the password list, `{collapsed_groups}`; development
-builds of 0.10 also wrote an `identity` there, which is dropped). Every part but `clock` and
+only) and `item_view` (the groups folded in the password list, `{collapsed_groups}`, and the link
+suggestions ignored on this device, `{ignored_links}`: `{item, entry}` pairs of a login's id and an
+account's id, at most 1000 with the oldest dropped first, never synced and in no backup; every write
+of the list drops the pairs whose login or account is gone or whose login now has a code. Both are
+left out while empty and read leniently with the rest of `item_view`; development builds of 0.10
+also wrote an `identity` there, which is dropped). Every part but `clock` and
 `sync` reads leniently: one that does not read (a later version's shape) is reset alone and the
 vault opens. With sync on, `local` also holds `sync` (the storage settings and credentials, the space id, its
 data key, the sync key, this device's name, its keyring and what the runs remember, among it

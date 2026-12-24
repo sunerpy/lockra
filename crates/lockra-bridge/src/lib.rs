@@ -12,8 +12,8 @@
 use lockra_core::settings::Settings;
 use lockra_core::ui::{ExportTarget, JoinSource};
 use lockra_core::{
-    BrowserPolicy, Choice, CopyPart, Core, CoreError, EntryDraft, EntryPatch, GeneratorOptions, ItemDraft, ItemPatch, PinnedGroup, RestoreMode, RevealParts,
-    SiteRuleKind, StorageConfig,
+    BrowserPolicy, Choice, CopyPart, Core, CoreError, EntryDraft, EntryPatch, GeneratorOptions, ItemDraft, ItemPatch, LinkPair, PinnedGroup, RestoreMode,
+    RevealParts, SiteRuleKind, StorageConfig,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -398,6 +398,21 @@ pub enum UiCommand {
         #[serde(default)]
         groups: Vec<String>,
     },
+    /// The logins and accounts that seem to belong together, without the ones ignored here.
+    LinkSuggestions,
+    /// Link these logins to these accounts, in one write; answers how many were linked and
+    /// skipped.
+    LinkSuggestionsApply {
+        /// A login and its account each, a login once.
+        links: Vec<LinkPair>,
+    },
+    /// Suggest these pairs no more on this device.
+    LinkSuggestionsIgnore {
+        /// A login and an account each.
+        links: Vec<LinkPair>,
+    },
+    /// Suggest again the pairs ignored on this device.
+    LinkSuggestionsRestore,
     /// Approve a browser extension's pairing (the user compared the codes), with the master
     /// password or the biometric check.
     BrowserPairApprove {
@@ -457,7 +472,7 @@ pub enum UiCommand {
 
 /// Every [`UiCommand`] name, in declaration order; the TypeScript schema and the fixtures name
 /// exactly this set (checked by the contract test).
-pub const COMMANDS: [&str; 74] = [
+pub const COMMANDS: [&str; 78] = [
     "app_state",
     "vault_create",
     "vault_unlock",
@@ -524,6 +539,10 @@ pub const COMMANDS: [&str; 74] = [
     "site_rule_add",
     "site_rule_remove",
     "view_collapse_items",
+    "link_suggestions",
+    "link_suggestions_apply",
+    "link_suggestions_ignore",
+    "link_suggestions_restore",
     "browser_pair_approve",
     "browser_pair_deny",
     "browser_fill_confirm",
@@ -692,6 +711,10 @@ pub async fn dispatch(core: &Core, command: UiCommand) -> Result<Value, CoreErro
         UiCommand::SiteRuleAdd { kind, domains } => unit(core.site_rule_add(kind, &domains))?,
         UiCommand::SiteRuleRemove { id } => unit(core.site_rule_remove(id))?,
         UiCommand::ViewCollapseItems { groups } => unit(core.collapse_item_groups(groups))?,
+        UiCommand::LinkSuggestions => json!(core.link_suggestions()?),
+        UiCommand::LinkSuggestionsApply { links } => json!(core.link_suggestions_apply(&links)?),
+        UiCommand::LinkSuggestionsIgnore { links } => unit(core.link_suggestions_ignore(&links))?,
+        UiCommand::LinkSuggestionsRestore => unit(core.link_suggestions_restore())?,
         UiCommand::BrowserPairApprove { id, password, reason } => unit(core.browser_pair_approve(id, password, reason).await)?,
         UiCommand::BrowserPairDeny { id } => unit(core.browser_pair_deny(id))?,
         UiCommand::BrowserFillConfirm { id, password, reason } => unit(core.browser_confirm(id, password, reason).await)?,

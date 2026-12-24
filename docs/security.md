@@ -118,7 +118,11 @@ All of it is security-framework's safe calls: the workspace keeps forbidding uns
   (`apps/desktop/src-tauri/tests/ipc.rs`, `apps/desktop/src/window-config.test.ts`).
 - What the webview receives is entry metadata and current codes, and the logins' metadata
   (`items_list`: titles, user names, email addresses, sites, the values of custom fields that are
-  not hidden; no password, notes or hidden value). Seven answers carry a secret. Four are behind
+  not hidden; no password, notes or hidden value). The link suggestions (`link_suggestions`) are
+  metadata too: pairs of a login's id and an account's id with a confidence level, worked out in
+  the core from the accounts' issuers and account names and the logins' titles, sites, user names
+  and email addresses; they carry no secret and are not among the seven answers below, and the
+  commands that link or ignore them take ids only. Seven answers carry a secret. Four are behind
   the master password entered again or the biometric check that unlocks the vault (Touch ID,
   Windows Hello, the fingerprint; the phone offers it for all four, the desktop for the last two):
   _reveal_ (the secret, its URI and QR code), an _export_ (QR codes; a plain otpauth file asks for

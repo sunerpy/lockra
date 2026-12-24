@@ -74,8 +74,12 @@ Beside the entries the vault keeps logins (`item.rs`, docs/formats.md §2). A lo
 part, its metadata one register and each field another, so two devices changing different parts
 at once both keep their change; a hidden value a write replaces stays in a short history, from
 which a conflict is derived. The webview's view of a login holds no secret (`logins.rs`); one comes
-back only in `item_reveal` and the generator's answers. Their commands, the generator's and the
-site rules' (`session/items.rs`) answer `feature_unavailable` while the build does not offer
+back only in `item_reveal` and the generator's answers. `links.rs` suggests which account's code
+goes with which login (the issuer against the title and the sites, the account name against the
+user name and the email address, at three confidence levels); it is pure, and the
+`link_suggestions*` commands link the chosen pairs or remember the ignored ones in the vault's local
+part. Their commands, the generator's, the link suggestions' and the site rules'
+(`session/items.rs`) answer `feature_unavailable` while the build does not offer
 password management (`Features.passwords`, on in every build since 0.10.0), and the vault still
 keeps and syncs what other devices wrote. The browser extension's part is
 `browser.rs` and `session/browser.rs`: what the vault keeps of it (the app's static key, the paired

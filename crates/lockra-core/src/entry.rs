@@ -1173,6 +1173,22 @@ mod tests {
     }
 
     #[test]
+    fn ignored_links_stay_in_this_devices_part_and_a_later_shape_resets_the_list_view_alone() {
+        let mut data = VaultData::new();
+        data.local_mut().item_view.collapsed_groups = vec!["Bank".into()];
+        data.local_mut().item_view.ignored_links = vec![crate::item::IgnoredLink { item: Uuid::from_u128(1), entry: Uuid::from_u128(2) }];
+        let bytes = data.to_bytes();
+        assert_eq!(format_of(&bytes), 2, "no login, no new format");
+        assert_eq!(VaultData::open(&bytes).unwrap().local.unwrap().item_view, data.local.as_ref().unwrap().item_view);
+        assert!(!String::from_utf8(data.backup_bytes().to_vec()).unwrap().contains("ignored_links"), "never in a backup");
+        let mut later: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        later["local"]["item_view"]["ignored_links"] = serde_json::json!({"a later": "shape"});
+        let opened = VaultData::open(&serde_json::to_vec(&later).unwrap()).unwrap();
+        assert!(opened.local.as_ref().unwrap().item_view.is_empty(), "read with the rest of the list's view");
+        assert_eq!(opened.device(), data.device());
+    }
+
+    #[test]
     fn a_local_part_of_a_later_shape_is_reset_alone() {
         let mut data = VaultData::new();
         data.local_mut().generator_history.push(GeneratedPassword { password: Zeroizing::new("generated".into()), at_ms: 12, site: None });

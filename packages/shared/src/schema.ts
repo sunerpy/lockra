@@ -1251,6 +1251,42 @@ export const scoreViewSchema = z.object({
 });
 export type ScoreView = z.infer<typeof scoreViewSchema>;
 
+/** How sure a link suggestion is (lockra-core `LinkConfidence`): the code's issuer names the login
+ *  and the accounts are the same (`high`), the issuer names it and one side has no account
+ *  (`medium`), or only the accounts are the same (`low`). */
+export const LINK_CONFIDENCES = ["high", "medium", "low"] as const;
+export const linkConfidenceSchema = z.enum(LINK_CONFIDENCES);
+export type LinkConfidence = z.infer<typeof linkConfidenceSchema>;
+
+/** A login without a code and the code account that looks like its own (lockra-core
+ *  `LinkSuggestion`). */
+export const linkSuggestionSchema = z.object({
+  item_id: idSchema,
+  entry_id: idSchema,
+  confidence: linkConfidenceSchema,
+  /** The login has other suggestions of this level: the user chooses one of them. */
+  ambiguous: z.boolean(),
+  /** Ticked as the list opens: a high or medium suggestion that is not ambiguous. */
+  selected_by_default: z.boolean(),
+});
+export type LinkSuggestion = z.infer<typeof linkSuggestionSchema>;
+
+/** The answer to `link_suggestions`: the suggestions in their order, without the ones this device
+ *  was told to ignore, and how many of those there are. */
+export const linkSuggestionsSchema = z.object({
+  suggestions: z.array(linkSuggestionSchema),
+  ignored: z.number().int().nonnegative(),
+});
+export type LinkSuggestions = z.infer<typeof linkSuggestionsSchema>;
+
+/** The answer to `link_suggestions_apply`: the logins linked, and the pairs left out (the login
+ *  linked meanwhile or gone, the account gone). */
+export const linkOutcomeSchema = z.object({
+  linked: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+});
+export type LinkOutcome = z.infer<typeof linkOutcomeSchema>;
+
 export const coreErrorSchema = z.object({
   code: errorCodeSchema,
   retry_at_ms: msSchema.optional(),
@@ -1286,6 +1322,10 @@ export const choiceSchema = z.object({
   action: candidateActionSchema,
 });
 export type Choice = z.infer<typeof choiceSchema>;
+
+/** A login and the code account to link it to, or to stop suggesting for it. */
+export const linkPairSchema = z.object({ item_id: idSchema, entry_id: idSchema });
+export type LinkPair = z.infer<typeof linkPairSchema>;
 
 /** What becomes of a secret in an edit: kept, set, emptied, or the generator's last password
  *  (which the webview need not send back). */
@@ -1537,6 +1577,14 @@ export const uiCommandSchema = z.discriminatedUnion("command", [
   z.object({ command: z.literal("site_rule_remove"), id: idSchema }),
   /** Fold these groups of the password list, unfold the others (this device's view). */
   z.object({ command: z.literal("view_collapse_items"), groups: z.array(z.string()) }),
+  /** The logins without a code and the code accounts that look like their own. */
+  z.object({ command: z.literal("link_suggestions") }),
+  /** Link each login to its account, at most one pair per login. */
+  z.object({ command: z.literal("link_suggestions_apply"), links: z.array(linkPairSchema) }),
+  /** Stop suggesting these pairs (this device only). */
+  z.object({ command: z.literal("link_suggestions_ignore"), links: z.array(linkPairSchema) }),
+  /** Suggest the ignored pairs again. */
+  z.object({ command: z.literal("link_suggestions_restore") }),
   /** The user compared the codes: approve with the master password or the biometric check. */
   z.object({
     command: z.literal("browser_pair_approve"),
@@ -1633,6 +1681,8 @@ export interface CommandResults {
   generator_generate: GeneratedView;
   generator_history_reveal: GeneratedPastView[];
   password_score: ScoreView;
+  link_suggestions: LinkSuggestions;
+  link_suggestions_apply: LinkOutcome;
 }
 export type ResultOf<C extends CommandName> = C extends keyof CommandResults
   ? CommandResults[C]
@@ -1655,6 +1705,8 @@ export const RESULT_SCHEMAS: { [C in keyof CommandResults]: z.ZodType<CommandRes
   generator_generate: generatedViewSchema,
   generator_history_reveal: z.array(generatedPastViewSchema),
   password_score: scoreViewSchema,
+  link_suggestions: linkSuggestionsSchema,
+  link_suggestions_apply: linkOutcomeSchema,
 };
 
 export function hasResult(name: CommandName): name is keyof CommandResults {

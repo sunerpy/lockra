@@ -15,8 +15,9 @@ use crate::browser::{covering, host_rule, rule_host};
 use crate::entry::VaultData;
 use crate::error::{CoreResult, ErrorCode};
 use crate::export::items::{ItemsFile, ItemsFormat, encode, login_of};
-use crate::item::{Field, GeneratedPassword, Protection, Purpose, SiteRule, SiteRuleKind, VaultItem, random_write_id};
+use crate::item::{Field, GeneratedPassword, IgnoredLink, Protection, Purpose, SiteRule, SiteRuleKind, VaultItem, random_write_id};
 use crate::lenient::Lenient;
+use crate::links::{LinkOutcome, LinkPair, LinkSuggestions, MAX_LINK_PAIRS, kept_ignored, suggest};
 use crate::logins::{
     CopyPart, FieldChange, GeneratedPastView, GeneratedView, ItemDraft, ItemPatch, ItemRevealed, ItemView, RevealParts, RevealedField, ScoreView, SecretChange,
     autofill_prefs, check_field_count, checked_notes, checked_value, clean_domains, clean_group, clean_item_mark, clean_tags, clean_text, clean_title,
@@ -594,6 +595,109 @@ impl Core {
             }
             let previous = std::mem::replace(&mut session.data.local_mut().item_view.collapsed_groups, folded);
             self.save(&mut st, false, move |s| s.data.local_mut().item_view.collapsed_groups = previous)?;
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// The logins and accounts that seem to belong together (`links.rs`), without the pairs
+    /// ignored on this device: ids and levels only, the names are the list's and the state's.
+    pub fn link_suggestions(&self) -> CoreResult<LinkSuggestions> {
+        self.passwords_on()?;
+        let st = self.lock();
+        let session = unlocked(&st)?;
+        let ignored = session.data.local.as_ref().map_or(&[][..], |l| l.item_view.ignored_links.as_slice());
+        Ok(suggest(&session.data.entries, &session.data.items, ignored))
+    }
+
+    /// Link each login of `links` to its account, in one write, each link a write of the login's
+    /// metadata as an edit makes. A pair is skipped when its login is gone, is linked to an
+    /// account already or holds what a later Lockra wrote, or when its account is gone. Two pairs
+    /// for one login, or more than [`MAX_LINK_PAIRS`], are refused, and nothing changes.
+    pub fn link_suggestions_apply(&self, links: &[LinkPair]) -> CoreResult<LinkOutcome> {
+        self.passwords_on()?;
+        let mut logins = std::collections::HashSet::new();
+        if links.len() > MAX_LINK_PAIRS || !links.iter().all(|link| logins.insert(link.item_id)) {
+            return Err(ErrorCode::ItemInvalid.into());
+        }
+        let now = self.now_ms();
+        let outcome = {
+            let mut st = self.lock();
+            let session = unlocked_mut(&mut st)?;
+            let (mut before, mut skipped) = (Vec::new(), 0u32);
+            for link in links {
+                let data = &session.data;
+                // A link to an account that is gone is none; a login of a later kind holds a
+                // later value.
+                let index = data
+                    .items
+                    .iter()
+                    .position(|i| i.id == link.item_id && !holds_later_values(i) && i.totp_entry.is_none_or(|entry| data.get(entry).is_none()));
+                let Some(index) = index.filter(|_| data.get(link.entry_id).is_some()) else {
+                    skipped += 1;
+                    continue;
+                };
+                let (stamp, mwid) = (session.data.tick(now), random_write_id());
+                let item = &mut session.data.items[index];
+                before.push(item.clone());
+                item.totp_entry = Some(link.entry_id);
+                item.meta_written(stamp, mwid, now);
+            }
+            let outcome = LinkOutcome { linked: u32::try_from(before.len()).unwrap_or(u32::MAX), skipped };
+            if before.is_empty() {
+                return Ok(outcome);
+            }
+            self.save(&mut st, true, move |s| {
+                for old in before {
+                    if let Some(slot) = s.data.items.iter_mut().find(|i| i.id == old.id) {
+                        *slot = old;
+                    }
+                }
+            })?;
+            touch_items(&mut st);
+            outcome
+        };
+        self.changed();
+        Ok(outcome)
+    }
+
+    /// Suggest the pairs of `links` no more on this device: those whose login and account are
+    /// there, once each. This device's view, kept in the vault's local part: never synced, never
+    /// in a backup, and no change of the logins. Each change of the list drops the pairs whose
+    /// login or account is gone or whose login is linked since, and keeps the newest
+    /// [`crate::links::MAX_IGNORED_LINKS`].
+    pub fn link_suggestions_ignore(&self, links: &[LinkPair]) -> CoreResult<()> {
+        self.passwords_on()?;
+        if links.len() > MAX_LINK_PAIRS {
+            return Err(ErrorCode::ItemInvalid.into());
+        }
+        {
+            let mut st = self.lock();
+            let session = unlocked_mut(&mut st)?;
+            let current = session.data.local.as_ref().map(|l| l.item_view.ignored_links.clone()).unwrap_or_default();
+            let added = links.iter().map(|link| IgnoredLink { item: link.item_id, entry: link.entry_id });
+            let list = kept_ignored(current.iter().copied().chain(added).collect(), &session.data.entries, &session.data.items);
+            if list == current {
+                return Ok(());
+            }
+            let previous = std::mem::replace(&mut session.data.local_mut().item_view.ignored_links, list);
+            self.save(&mut st, false, move |s| s.data.local_mut().item_view.ignored_links = previous)?;
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// Suggest again every pair ignored on this device.
+    pub fn link_suggestions_restore(&self) -> CoreResult<()> {
+        self.passwords_on()?;
+        {
+            let mut st = self.lock();
+            let session = unlocked_mut(&mut st)?;
+            if session.data.local.as_ref().is_none_or(|l| l.item_view.ignored_links.is_empty()) {
+                return Ok(());
+            }
+            let previous = std::mem::take(&mut session.data.local_mut().item_view.ignored_links);
+            self.save(&mut st, false, move |s| s.data.local_mut().item_view.ignored_links = previous)?;
         }
         self.changed();
         Ok(())

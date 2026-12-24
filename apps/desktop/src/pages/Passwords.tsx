@@ -1,9 +1,10 @@
 // The passwords page (boards 01–05 of Penpot 「Lockra 密码管理」): its header with the search and the
 // add menu, the filters (全部, 收藏, each group, 未分组) and the tags beside them, the sort and the
-// list's ⋯ menu, then the list of logins and, beside it at 5 : 3, the details of the one selected. A
-// click or ↑ ↓ selects a login and the detail pane shows it; Enter copies its password; a right
-// click (or the context-menu key) opens its menu. The logins come from `items_list` (`useItems`),
-// asked for again whenever the state's `items_rev` moves; nothing of them is in the state itself.
+// list's ⋯ menu (and 关联建议 while the core has some, or some are ignored), then the list of logins
+// and, beside it at 5 : 3, the details of the one selected. A click or ↑ ↓ selects a login and the
+// detail pane shows it; Enter copies its password; a right click (or the context-menu key) opens
+// its menu. The logins come from `items_list` (`useItems`), asked for again whenever the state's
+// `items_rev` moves; nothing of them is in the state itself.
 import {
   ALL_GROUPS,
   type CopyPart,
@@ -57,6 +58,7 @@ import {
 import { useDispatch } from "../app/dispatch";
 import { useShell } from "../app/shell-state";
 import { ItemDetail } from "../features/items/ItemDetail";
+import { LinkSuggestionsDialog, useLinkSuggestions } from "../features/items/LinkSuggestions";
 import { useItemActions } from "../features/items/actions";
 
 /** A login's menu: what it offers, shared by the "⋯" button and the right click. */
@@ -178,6 +180,9 @@ export function Passwords() {
   const [group, setGroup] = useState(ALL_GROUPS);
   const [tags, setTags] = useState<string[]>([]);
   const [context, setContext] = useState<{ item: ItemView; at: MenuPoint } | null>(null);
+  const links = useLinkSuggestions();
+  const [linking, setLinking] = useState(false);
+  const suggested = links.view?.suggestions.length ?? 0;
   // The row just copied says so for a moment: "<id>:<part>".
   const [copiedKey, flash] = useFlash();
   const items = useMemo(() => loaded ?? [], [loaded]);
@@ -407,6 +412,18 @@ export function Passwords() {
               />
             )}
             <span className="flex-1" />
+            {(suggested > 0 || (links.view?.ignored ?? 0) > 0) && (
+              <Button
+                variant="text"
+                size="sm"
+                icon="link"
+                onClick={() => setLinking(true)}
+                data-testid="passwords-link-suggestions">
+                {suggested > 0
+                  ? t("passwords.links.open", { n: suggested })
+                  : t("passwords.links.openNone")}
+              </Button>
+            )}
             <Select
               aria-label={t("passwords.sort.label")}
               value={settings.item_sort}
@@ -537,6 +554,13 @@ export function Passwords() {
             onClose={() => setContext(null)}
             data-testid="password-context"
           />
+          {linking && (
+            <LinkSuggestionsDialog
+              view={links.view}
+              onChanged={links.refresh}
+              onClose={() => setLinking(false)}
+            />
+          )}
         </>
       )}
     </div>

@@ -110,6 +110,55 @@ history, which keeps up to 20 earlier values of its password and hidden fields.
 **Delete…**, in the form or in the row's menu, deletes the login. With sync on, it is deleted on
 your other devices too once they sync.
 
+### Link suggestions
+
+<StatusTag status="building" />
+
+On the computer, Lockra finds the logins that could take the code of an account in your vault. When
+it finds some, **Link suggestions (N)** appears in the row of the filters and the sort menu on the
+Passwords page, and opens the list of suggestions.
+
+Lockra compares each account's service with the logins' titles and sites, and its account name with
+their user names and email addresses. Case, spaces and punctuation do not count in the service:
+`Example` matches a login titled `Example` or `Example Mail`, and one for `example.com` or
+`mail.example.com`. Chinese, Japanese or Korean text written against Latin letters is a word of its
+own: a login titled `GitHub账号` matches `GitHub`. Account names match when they are the same apart
+from case. Only logins without a code get suggestions, and a login whose code was deleted counts as
+having none; **Read-only** logins get none.
+
+Each suggestion shows the login, the account and one of three levels:
+
+| Level                         | Means                                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Service and account match** | the service matches the login, and the account name is its user name or email address                                 |
+| **Service matches**           | the service matches the login, and the account has no account name or the login has no user name and no email address |
+| **Account matches**           | only the account name matches the login's user name or email address                                                  |
+
+Lockra suggests **Account matches** only when no login matches the account's service or has its
+code, and neither the account nor the login has another match of this kind: one email address used
+on many sites suggests nothing. When the service matches but the account name differs from the
+login's user name and email address, Lockra suggests nothing: that is usually another account on
+the same site. A login gets only the suggestions of its best level.
+
+Suggestions of the first two levels are ticked, and **Link selected (N)** links every ticked one at
+once; an **Account matches** suggestion waits until you tick it. When a login could take several
+codes at its level, each of its rows shows **Several candidates** and none is ticked: tick the one
+that belongs to the login, and its other rows are unticked.
+
+The search box above the list finds suggestions by the login's title, user name, email address and
+sites, and by the account's service and account name; the level buttons below it show one level
+only. **Select all**, **Select none** and **Link selected (N)** act on the suggestions shown; the
+ones the search hides keep their ticks and come back when it is cleared. When no suggestion
+matches, **Clear filters** shows them all again.
+
+**Link** links the code of one row, and **Ignore** takes the row out of the list. A code linked
+here is linked as with **Link a code…**, and syncs with the login. Ignored suggestions are kept on
+this computer only: they are not synced and not in backups. **Show N ignored** puts them all back
+in the list. When nothing is left to suggest but some suggestions are ignored, the button reads
+**Link suggestions**.
+
+On the phone, link a code in the login's form, with **Link a code…**.
+
 ### Sites and matching
 
 A login is offered on the sites it lists. How each address matches is chosen beside it:

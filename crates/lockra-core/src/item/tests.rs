@@ -540,7 +540,19 @@ fn site_rule_kinds_keep_their_names_and_the_matching_ones_say_the_opposite() {
 fn write_ids_are_random_and_the_local_parts_say_when_they_are_empty() {
     assert_ne!(random_write_id(), random_write_id());
     assert!(ItemListView::default().is_empty());
-    assert!(!ItemListView { collapsed_groups: vec![String::new()] }.is_empty());
+    assert!(!ItemListView { collapsed_groups: vec![String::new()], ..ItemListView::default() }.is_empty());
+    let ignored = vec![IgnoredLink { item: Uuid::from_u128(1), entry: Uuid::from_u128(2) }];
+    assert!(!ItemListView { ignored_links: ignored, ..ItemListView::default() }.is_empty());
+}
+
+#[test]
+fn ignored_links_are_written_only_when_there_are_some() {
+    let empty = serde_json::to_value(ItemListView { collapsed_groups: vec!["Work".into()], ..ItemListView::default() }).unwrap();
+    assert_eq!(empty, serde_json::json!({"collapsed_groups": ["Work"]}), "a list of 0.18 is written as 0.18 wrote it");
+    let view = ItemListView { collapsed_groups: Vec::new(), ignored_links: vec![IgnoredLink { item: Uuid::from_u128(1), entry: Uuid::from_u128(2) }] };
+    let written = serde_json::to_value(&view).unwrap();
+    assert_eq!(written, serde_json::json!({"ignored_links": [{"item": Uuid::from_u128(1), "entry": Uuid::from_u128(2)}]}));
+    assert_eq!(serde_json::from_value::<ItemListView>(written).unwrap(), view);
 }
 
 /// One device's step: change a part of the login, take an earlier value back, settle, delete it,

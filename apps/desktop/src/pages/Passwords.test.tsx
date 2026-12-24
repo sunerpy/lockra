@@ -2,6 +2,7 @@ import {
   MOCK_PASSWORD,
   MockBackend,
   type MockOptions,
+  mockEntry,
   mockItemView,
   sampleEntries,
   sampleItems,
@@ -57,10 +58,12 @@ function lastCall(backend: MockBackend, command: string) {
 
 describe("Passwords", () => {
   it("is offered only where password management is", async () => {
-    const { user } = renderApp();
+    const { user, backend } = renderApp();
     await ready();
     const nav = within(screen.getByRole("navigation", { name: "主导航" }));
     expect(nav.queryByRole("button", { name: /^密码/ })).toBeNull();
+    // Nor are the link suggestions asked for.
+    expect(backend.calls.filter((c) => c.command.startsWith("link_suggestions"))).toEqual([]);
     await user.keyboard("{Control>}k{/Control}");
     const palette = within(await screen.findByRole("dialog", { name: "命令菜单" }));
     expect(palette.queryByText("密码")).toBeNull();
@@ -632,5 +635,310 @@ describe("Passwords", () => {
     expect(await screen.findByTestId("page-generator")).toBeInTheDocument();
     expect(screen.queryByTestId("page-passwords")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("Link suggestions", () => {
+  /** Codes and logins that pair up: two of a high level, a login with two codes of the medium
+   *  level, one of the low level, and a read-only login that is never suggested. */
+  function linkVault() {
+    const aws = mockEntry("AWS", "root");
+    const github = mockEntry("GitHub", "octocat");
+    const personal = mockEntry("Google", "alex@gmail.com");
+    const work = mockEntry("Google", "work@acme.dev");
+    const game = mockEntry("Game", "player-one");
+    const proton = mockEntry("Proton", "alex@proton.me");
+    const login = (title: string, fields: Parameters<typeof mockItemView>[1] = {}) => ({
+      view: mockItemView(title, fields),
+    });
+    const items = [
+      login("GitHub", { username: "octocat" }),
+      login("AWS 控制台", {
+        username: "root",
+        urls: [{ url: "https://signin.aws.amazon.com", matching: "host" }],
+      }),
+      login("Google"),
+      login("Steam", { username: "player-one" }),
+      login("Proton", { email: "alex@proton.me", read_only: true }),
+      login("Notion", { email: "alex@acme.dev" }),
+    ];
+    const entries = [aws, github, personal, work, game, proton];
+    const id = (title: string) => items.find((i) => i.view.title === title)?.view.id ?? "";
+    return { entries, items, id, aws, github, personal, work, game };
+  }
+
+  function suggestion(login: string, code: string): HTMLElement {
+    const box = screen.getByRole("checkbox", { name: `关联「${login}」和「${code}」` });
+    const line = box.closest<HTMLElement>('[data-testid="link-suggestion"]');
+    if (!line) throw new Error(`no suggestion ${login} → ${code}`);
+    return line;
+  }
+
+  function ticked(): string[] {
+    return screen
+      .getAllByTestId("link-suggestion")
+      .filter((line) => within(line).getByRole<HTMLInputElement>("checkbox").checked)
+      .map((line) => within(line).getByRole("checkbox").getAttribute("aria-label") ?? "");
+  }
+
+  async function openSuggestions(user: UserEvent) {
+    await user.click(await screen.findByTestId("passwords-link-suggestions"));
+    return within(screen.getByRole("dialog", { name: "关联建议" }));
+  }
+
+  it("finds suggestions by search and level, and links only the ticked ones shown", async () => {
+    const vault = linkVault();
+    const { user, backend } = renderPasswords({ entries: vault.entries, items: vault.items });
+    await openPage(user);
+    const dialog = await openSuggestions(user);
+    const shown = () =>
+      screen
+        .queryAllByTestId("link-suggestion")
+        .map((line) => within(line).getByRole("checkbox").getAttribute("aria-label"));
+    const aws = "关联「AWS 控制台」和「AWS: root」";
+    const github = "关联「GitHub」和「GitHub: octocat」";
+    const steam = "关联「Steam」和「Game: player-one」";
+
+    // By the login's name or the code's account.
+    const search = dialog.getByRole("searchbox", { name: "搜索登录项或验证码…" });
+    await user.type(search, "octo");
+    expect(shown()).toEqual([github]);
+    expect(dialog.getByTestId("link-suggestions-count")).toHaveTextContent("已选 1 个");
+    await user.clear(search);
+    await user.type(search, "player");
+    expect(shown()).toEqual([steam]);
+
+    // Nothing found: one click shows every suggestion again.
+    await user.clear(search);
+    await user.type(search, "nowhere");
+    expect(shown()).toEqual([]);
+    expect(dialog.getByText("没有符合条件的建议")).toBeInTheDocument();
+    await user.click(dialog.getByTestId("link-suggestions-clear"));
+    expect(search).toHaveValue("");
+    expect(shown()).toHaveLength(5);
+
+    // One level at a time, with its count; 全选 ticks the rows shown, and the others keep theirs.
+    const levels = within(dialog.getByRole("radiogroup", { name: "按匹配程度筛选" }));
+    expect(levels.getByRole("radio", { name: "全部 5" })).toBeChecked();
+    await user.click(levels.getByRole("radio", { name: "仅账号一致 1" }));
+    expect(shown()).toEqual([steam]);
+    await user.click(dialog.getByRole("button", { name: "全选" }));
+    expect(ticked()).toEqual([steam]);
+    await user.click(levels.getByRole("radio", { name: "服务名称和账号一致 2" }));
+    expect(shown()).toEqual([aws, github]);
+    await user.click(within(suggestion("AWS 控制台", "AWS: root")).getByRole("checkbox"));
+    expect(ticked()).toEqual([github]);
+
+    // 关联所选 links what is ticked and shown: GitHub, not Steam behind the filter.
+    await user.click(dialog.getByTestId("link-suggestions-apply"));
+    await vi.waitFor(() => expect(lastCall(backend, "link_suggestions_apply")).toBeDefined());
+    const call = lastCall(backend, "link_suggestions_apply");
+    expect(call?.command === "link_suggestions_apply" ? call.links : []).toEqual([
+      { item_id: vault.id("GitHub"), entry_id: vault.github.view.id },
+    ]);
+    // Back to every level: Steam is still ticked, AWS still not.
+    await user.click(levels.getByRole("radio", { name: /^全部/ }));
+    await vi.waitFor(() => expect(shown()).not.toContain(github));
+    expect(ticked()).toEqual([steam]);
+  });
+
+  it("keeps one code a login ticked across ignoring a row and bringing it back", async () => {
+    const vault = linkVault();
+    const { user, backend } = renderPasswords({ entries: vault.entries, items: vault.items });
+    await openPage(user);
+    const dialog = await openSuggestions(user);
+    const personal = "关联「Google」和「Google: alex@gmail.com」";
+    const work = "关联「Google」和「Google: work@acme.dev」";
+    await user.click(within(suggestion("Google", "Google: alex@gmail.com")).getByRole("checkbox"));
+    // Ignoring the ticked one leaves the login one code, which the core ticks.
+    await user.click(
+      within(suggestion("Google", "Google: alex@gmail.com")).getByTestId("link-suggestion-ignore"),
+    );
+    await vi.waitFor(() => expect(screen.queryByRole("checkbox", { name: personal })).toBeNull());
+    expect(ticked()).toContain(work);
+    // Unticked and ticked again by hand, then the ignored one is back: still one of the two.
+    const other = within(suggestion("Google", "Google: work@acme.dev")).getByRole("checkbox");
+    await user.click(other);
+    await user.click(other);
+    await user.click(dialog.getByTestId("link-suggestions-restore"));
+    await screen.findByRole("checkbox", { name: personal });
+    expect(ticked().filter((name) => name === personal || name === work)).toEqual([work]);
+    await user.click(dialog.getByTestId("link-suggestions-apply"));
+    await vi.waitFor(() => expect(lastCall(backend, "link_suggestions_apply")).toBeDefined());
+    const call = lastCall(backend, "link_suggestions_apply");
+    const links = call?.command === "link_suggestions_apply" ? call.links : [];
+    expect(links.filter((l) => l.item_id === vault.id("Google"))).toEqual([
+      { item_id: vault.id("Google"), entry_id: vault.work.view.id },
+    ]);
+  });
+
+  it("lists the suggestions with their levels: high and medium ticked, low not, one code a login", async () => {
+    const vault = linkVault();
+    const { user } = renderPasswords({ entries: vault.entries, items: vault.items });
+    const page = await openPage(user);
+    expect(await page.findByTestId("passwords-link-suggestions")).toHaveTextContent(
+      "关联建议（5）",
+    );
+    const dialog = await openSuggestions(user);
+    const lines = dialog.getAllByTestId("link-suggestion");
+    // By level, a login's rows together; the read-only login is never offered.
+    expect(
+      lines.map((line) => within(line).getByRole("checkbox").getAttribute("aria-label")),
+    ).toEqual([
+      "关联「AWS 控制台」和「AWS: root」",
+      "关联「GitHub」和「GitHub: octocat」",
+      "关联「Google」和「Google: alex@gmail.com」",
+      "关联「Google」和「Google: work@acme.dev」",
+      "关联「Steam」和「Game: player-one」",
+    ]);
+    expect(dialog.queryByText(/Proton/)).toBeNull();
+    expect(
+      within(suggestion("GitHub", "GitHub: octocat")).getByText("服务名称和账号一致"),
+    ).toHaveAttribute("data-tone", "ok");
+    const google = suggestion("Google", "Google: alex@gmail.com");
+    expect(within(google).getByText("服务名称一致")).toHaveAttribute("data-tone", "info");
+    expect(within(google).getByText("多个候选")).toHaveAttribute(
+      "title",
+      "这个登录项有多个可能的验证码，请选择其中一个。",
+    );
+    const steam = suggestion("Steam", "Game: player-one");
+    expect(within(steam).getByText("仅账号一致")).toHaveAttribute("data-tone", "neutral");
+    expect(within(steam).queryByText("多个候选")).toBeNull();
+    expect(ticked()).toEqual([
+      "关联「AWS 控制台」和「AWS: root」",
+      "关联「GitHub」和「GitHub: octocat」",
+    ]);
+    expect(dialog.getByTestId("link-suggestions-count")).toHaveTextContent("已选 2 个");
+
+    // A login's code is one of its rows: ticking one unticks the other.
+    await user.click(within(google).getByRole("checkbox"));
+    const other = suggestion("Google", "Google: work@acme.dev");
+    await user.click(within(other).getByRole("checkbox"));
+    expect(within(google).getByRole("checkbox")).not.toBeChecked();
+    expect(within(other).getByRole("checkbox")).toBeChecked();
+    await user.click(dialog.getByRole("button", { name: "全不选" }));
+    expect(ticked()).toEqual([]);
+    expect(dialog.getByTestId("link-suggestions-apply")).toBeDisabled();
+    expect(dialog.getByTestId("link-suggestions-apply")).toHaveTextContent("未选择建议");
+    // 全选 leaves the choice between a login's codes to the user.
+    await user.click(dialog.getByRole("button", { name: "全选" }));
+    expect(ticked()).toEqual([
+      "关联「AWS 控制台」和「AWS: root」",
+      "关联「GitHub」和「GitHub: octocat」",
+      "关联「Steam」和「Game: player-one」",
+    ]);
+    await user.click(within(other).getByRole("checkbox"));
+    await user.click(within(suggestion("AWS 控制台", "AWS: root")).getByRole("checkbox"));
+    expect(dialog.getByTestId("link-suggestions-apply")).toHaveTextContent("关联所选（3）");
+  });
+
+  it("links the ticked pairs, and the logins show their codes", async () => {
+    const vault = linkVault();
+    const { user, backend } = renderPasswords({ entries: vault.entries, items: vault.items });
+    await openPage(user);
+    const dialog = await openSuggestions(user);
+    await user.click(within(suggestion("Steam", "Game: player-one")).getByRole("checkbox"));
+    await user.click(within(suggestion("Google", "Google: work@acme.dev")).getByRole("checkbox"));
+    await user.click(dialog.getByTestId("link-suggestions-apply"));
+    expect(lastCall(backend, "link_suggestions_apply")).toEqual({
+      command: "link_suggestions_apply",
+      links: [
+        { item_id: vault.id("AWS 控制台"), entry_id: vault.aws.view.id },
+        { item_id: vault.id("GitHub"), entry_id: vault.github.view.id },
+        { item_id: vault.id("Google"), entry_id: vault.work.view.id },
+        { item_id: vault.id("Steam"), entry_id: vault.game.view.id },
+      ],
+    });
+    expect(await screen.findByText("已为 4 个登录项关联验证码")).toBeInTheDocument();
+    // Nothing left to suggest: the dialog says so.
+    expect(await dialog.findByText("没有可关联的建议")).toBeInTheDocument();
+    expect(dialog.queryByTestId("link-suggestions-restore")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "关闭" }));
+    for (const name of ["AWS 控制台", "GitHub", "Google", "Steam"])
+      expect(row(name)).toHaveTextContent("验证码");
+    expect(row("Notion")).not.toHaveTextContent("验证码");
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("passwords-link-suggestions")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("links or ignores one suggestion, and brings back the ignored ones", async () => {
+    const vault = linkVault();
+    const { user, backend } = renderPasswords({ entries: vault.entries, items: vault.items });
+    const page = await openPage(user);
+    let dialog = await openSuggestions(user);
+    await user.click(
+      within(suggestion("GitHub", "GitHub: octocat")).getByTestId("link-suggestion-link"),
+    );
+    expect(lastCall(backend, "link_suggestions_apply")).toMatchObject({
+      links: [{ item_id: vault.id("GitHub"), entry_id: vault.github.view.id }],
+    });
+    expect(await screen.findByText("已为 1 个登录项关联验证码")).toBeInTheDocument();
+    await vi.waitFor(() => expect(dialog.getAllByTestId("link-suggestion")).toHaveLength(4));
+    // The other ticks stay as they were.
+    expect(ticked()).toEqual(["关联「AWS 控制台」和「AWS: root」"]);
+    await user.click(
+      within(suggestion("Steam", "Game: player-one")).getByTestId("link-suggestion-ignore"),
+    );
+    expect(lastCall(backend, "link_suggestions_ignore")).toEqual({
+      command: "link_suggestions_ignore",
+      links: [{ item_id: vault.id("Steam"), entry_id: vault.game.view.id }],
+    });
+    await vi.waitFor(() => expect(dialog.getAllByTestId("link-suggestion")).toHaveLength(3));
+    expect(dialog.getByTestId("link-suggestions-restore")).toHaveTextContent("恢复已忽略的 1 条");
+    for (const [login, code] of [
+      ["AWS 控制台", "AWS: root"],
+      ["Google", "Google: alex@gmail.com"],
+      ["Google", "Google: work@acme.dev"],
+    ]) {
+      await user.click(
+        within(suggestion(login ?? "", code ?? "")).getByTestId("link-suggestion-ignore"),
+      );
+      const name = `关联「${login}」和「${code}」`;
+      await vi.waitFor(() => expect(dialog.queryByRole("checkbox", { name })).toBeNull());
+    }
+    expect(await dialog.findByText("没有可关联的建议")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "关闭" }));
+    // Only ignored ones are left: the button stays, without a count.
+    expect(page.getByTestId("passwords-link-suggestions")).toHaveTextContent(/^关联建议$/);
+    dialog = await openSuggestions(user);
+    await user.click(dialog.getByTestId("link-suggestions-restore"));
+    expect(lastCall(backend, "link_suggestions_restore")).toBeDefined();
+    await vi.waitFor(() => expect(dialog.getAllByTestId("link-suggestion")).toHaveLength(4));
+    expect(dialog.queryByTestId("link-suggestions-restore")).toBeNull();
+    expect(page.getByTestId("passwords-link-suggestions")).toHaveTextContent("关联建议（4）");
+  });
+
+  it("says which pairs were skipped", async () => {
+    const vault = linkVault();
+    const backend = new MockBackend({
+      entries: vault.entries,
+      passwords: true,
+      items: vault.items,
+      settings: { locale: "zh-cn" },
+    });
+    const { user } = renderApp({ backend });
+    await openPage(user);
+    const dialog = await openSuggestions(user);
+    // Linked on another device meanwhile: the core counts it out.
+    const run = backend.dispatch.bind(backend);
+    vi.spyOn(backend, "dispatch").mockImplementation(async (command) =>
+      command.command === "link_suggestions_apply" ? { linked: 1, skipped: 1 } : run(command),
+    );
+    await user.click(dialog.getByTestId("link-suggestions-apply"));
+    expect(
+      await screen.findByText("已为 1 个登录项关联验证码 · 1 个已跳过：登录项已关联或已不存在"),
+    ).toBeInTheDocument();
+  });
+
+  it("is not offered when nothing pairs up", async () => {
+    const { user, backend } = renderPasswords({
+      entries: [mockEntry("Dropbox", "alex@example.com")],
+      items: [{ view: mockItemView("Notion", { email: "alex@acme.dev" }) }],
+    });
+    const page = await openPage(user);
+    await vi.waitFor(() => expect(lastCall(backend, "link_suggestions")).toBeDefined());
+    await act(async () => {});
+    expect(page.queryByTestId("passwords-link-suggestions")).toBeNull();
   });
 });
