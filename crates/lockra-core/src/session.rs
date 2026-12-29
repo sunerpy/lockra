@@ -17,7 +17,7 @@ use lockra_sync::{
     Invite, Outcome as SyncOutcome, RemoteStore, Space, SpaceAccess, SpaceKeys, StorageConfig, SyncError, SyncKey, SyncState, devices_dir, find_space, merge,
     open_keyring, open_space, remove_device, seal_keyring, step, step_with,
 };
-use lockra_transfer::{Found, Item, Origin, bitwarden, csv_logins, detect, kdbx, microsoft, onepux, qr, text};
+use lockra_transfer::{Found, Item, Origin, RejectReason, bitwarden, csv_logins, detect, kdbx, microsoft, onepux, qr, text};
 use lockra_vault::{DeviceCheck, DeviceKey, DeviceSlot, FileKind, KdfCost, Opened, Sealed, read_header, write_atomic};
 use parking_lot::{Mutex, MutexGuard};
 use tokio::sync::{Notify, broadcast};
@@ -29,7 +29,7 @@ use crate::backup::{auto_file_name, pre_restore_file_name, prune};
 use crate::browser::BrowserRuntime;
 use crate::entry::{Entry, EntryDraft, EntryPatch, PinnedGroup, VAULT_DATA_FORMAT, VaultData, clean_mark, clean_name, random_device};
 use crate::error::{CoreError, CoreResult, ErrorCode};
-use crate::export::{self, EXPORT_IDLE, ExportSession};
+use crate::export::{self, EXPORT_IDLE, ExportSession, QrImage};
 use crate::import::{Awaiting, Choice, ImportSession, Outcome};
 use crate::logins::SiteRuleView;
 use crate::ports::{BiometricError, Biometrics, Clipboard, Clock, CodeSink, KeychainStatus, SecretStore, StorageWatch, SyncTransport, Updater};
@@ -220,13 +220,28 @@ struct Session {
     /// The password the generator made last, and the site it was made for: what a login saved
     /// with the generated password takes, so the webview need not send it back.
     generated: Option<(Zeroizing<String>, Option<String>)>,
+    /// The account whose secret the user last proved to be here for (`reveal`), and when: its
+    /// link may be copied and its QR code saved until [`REVEAL_WINDOW`] has passed.
+    revealed: Option<(Uuid, Instant)>,
 }
 
 impl Session {
     fn new(sealed: Sealed, data: VaultData) -> Self {
-        Self { sealed, data, import: None, exports: Vec::new(), generated: None }
+        Self { sealed, data, import: None, exports: Vec::new(), generated: None, revealed: None }
+    }
+
+    /// `id`'s entry, while its secret is revealed.
+    fn revealed(&self, id: Uuid) -> CoreResult<&Entry> {
+        match self.revealed {
+            Some((entry, at)) if entry == id && Instant::now() < at + REVEAL_WINDOW => self.data.get(id).ok_or_else(|| ErrorCode::RevealExpired.into()),
+            _ => Err(ErrorCode::RevealExpired.into()),
+        }
     }
 }
+
+/// How long after the proof that shows an account's secret (`reveal`) its `otpauth://` link may be
+/// copied and its QR code saved: the reveal view's own time (`REVEAL_SECONDS` in the interface).
+pub const REVEAL_WINDOW: Duration = Duration::from_secs(120);
 
 struct Restore {
     name: String,
@@ -996,11 +1011,66 @@ impl Core {
             unlocked(&st)?.data.get(id).ok_or(ErrorCode::EntryNotFound)?.to_auth()
         };
         self.confirm_presence(password, reason).await?;
+        {
+            let mut st = self.lock();
+            unlocked_mut(&mut st)?.revealed = Some((id, Instant::now()));
+        }
         blocking(move || {
             let uri = auth.to_uri();
             let svg = qr::svg(&uri).map_err(|_| ErrorCode::Internal)?;
             let secret = base32::encode(&auth.secret).as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join(" ");
             Ok(Revealed { entry_id: id, secret, uri: uri.to_string(), svg: svg.to_string() })
+        })
+        .await
+    }
+
+    /// Copy the `otpauth://` link of the account whose secret is revealed (within [`REVEAL_WINDOW`]
+    /// of the proof), with the platforms' do-not-keep hints; it is cleared again after the
+    /// configured time if still there, as a copied code is. The webview sends the account only.
+    pub fn copy_uri(&self, id: Uuid) -> CoreResult<()> {
+        let clear_after = {
+            let mut st = self.lock();
+            let clear_seconds = st.settings.clipboard_clear_seconds;
+            let uri = Zeroizing::new(unlocked(&st)?.revealed(id)?.to_auth().to_uri().to_string());
+            self.shared.ports.clipboard.set_secret_text(&uri).map_err(|_| ErrorCode::ClipboardFailed)?;
+            st.clipboard = (clear_seconds > 0).then(|| (uri, Instant::now() + Duration::from_secs(u64::from(clear_seconds))));
+            st.last_activity = Instant::now();
+            (clear_seconds > 0).then_some(clear_seconds)
+        };
+        self.changed();
+        self.notice(Notice::UriCopied { entry_id: id, clear_after_s: clear_after });
+        Ok(())
+    }
+
+    /// The QR code of the account whose secret is revealed (within [`REVEAL_WINDOW`] of the proof)
+    /// as a PNG, once the user `acknowledged` that the image is not encrypted: made here, saved by
+    /// the shell ([`Self::entry_qr_write`], or the phone's file picker); the webview hears the
+    /// file's name only.
+    pub async fn entry_qr_image(&self, id: Uuid, acknowledged: bool) -> CoreResult<QrImage> {
+        if !acknowledged {
+            return Err(ErrorCode::ExportAcknowledgeNeeded.into());
+        }
+        let (auth, name) = {
+            let st = self.lock();
+            let entry = unlocked(&st)?.revealed(id)?;
+            (entry.to_auth(), export::qr_file_name(&entry.issuer, &entry.account))
+        };
+        blocking(move || {
+            let uri = auth.to_uri();
+            let bytes = qr::png(&uri).map_err(|_| ErrorCode::Internal)?;
+            Ok(QrImage { name, bytes })
+        })
+        .await
+    }
+
+    /// Save `image` ([`Self::entry_qr_image`]'s) at `path`, the shell's save dialog's, readable by
+    /// its owner only; its name. The vault must still be unlocked: it may have locked while the
+    /// dialog was open.
+    pub async fn entry_qr_write(&self, image: QrImage, path: PathBuf) -> CoreResult<String> {
+        self.ensure_unlocked()?;
+        blocking(move || {
+            write_private(&path, image.bytes())?;
+            Ok(file_name(&path))
         })
         .await
     }
@@ -1103,21 +1173,22 @@ impl Core {
     pub async fn add_from_clipboard(&self) -> CoreResult<Uuid> {
         self.ensure_unlocked()?;
         let clipboard = Arc::clone(&self.shared.ports.clipboard);
-        let texts = blocking(move || {
+        let (texts, from_image) = blocking(move || {
             if let Ok(Some(image)) = clipboard.image() {
                 let texts = qr::decode_rgba(image.width, image.height, &image.rgba).unwrap_or_default();
                 if !texts.is_empty() {
-                    return Ok(texts);
+                    return Ok((texts, true));
                 }
             }
             let text = clipboard.text().map_err(|_| ErrorCode::ClipboardFailed)?.filter(|t| t.to_ascii_lowercase().contains("otpauth"));
-            Ok(text.into_iter().collect::<Vec<_>>())
+            Ok((text.into_iter().collect::<Vec<_>>(), false))
         })
         .await?;
         if texts.is_empty() {
             return Err(ErrorCode::ClipboardEmpty.into());
         }
-        self.add_one(&texts)
+        // Text that only names otpauth is no QR code of anything: the clipboard holds no account.
+        self.add_one(&texts).map_err(|error| if !from_image && error.code == ErrorCode::QrNotAccount { ErrorCode::ClipboardEmpty.into() } else { error })
     }
 
     /// The one account the QR code in an image file holds (the user picked it in the shell's
@@ -1132,8 +1203,8 @@ impl Core {
         self.add_one(&texts)
     }
 
-    /// Add the one account `texts` (QR codes' or links') hold: none it can take is `ImportEmpty`,
-    /// several are `SeveralAccounts`; nothing is added then.
+    /// Add the one account `texts` (QR codes' or links') hold; nothing is added when there is none
+    /// (the error says why, [`one_account`]) or several (`SeveralAccounts`).
     fn add_one(&self, texts: &[Zeroizing<String>]) -> CoreResult<Uuid> {
         let (origin, auth) = one_account(texts)?;
         self.add_entry(Entry::from_auth(auth, origin, self.now_ms()))
@@ -3214,26 +3285,42 @@ enum OnDuplicate {
 }
 
 /// The one account `texts` (QR codes' or links') hold, read as the import reads them (Google
-/// Authenticator export codes included): none it can take is `ImportEmpty`, several are
-/// `SeveralAccounts`.
+/// Authenticator export codes included); several are `SeveralAccounts`. None says why: a setup
+/// code only Microsoft Authenticator reads (`QrMicrosoftOnly`), an account with parameters Lockra
+/// does not support (`QrAccountUnsupported`), no QR code at all (`QrNotFound`), or codes that hold
+/// no account (`QrNotAccount`).
 fn one_account(texts: &[Zeroizing<String>]) -> CoreResult<(Origin, lockra_otp::OtpAuth)> {
     let mut found = Vec::new();
+    let mut rejected = Vec::new();
     for text in texts {
         for line in text::read(text) {
             let (origin, items) = match line {
                 text::Line::Uri(item) => (Origin::Uri, vec![item]),
                 text::Line::Google { items, .. } => (Origin::Google, items),
             };
-            found.extend(items.into_iter().filter_map(|item| match item {
-                Item::Account(auth) => Some((origin, auth)),
-                Item::Rejected { .. } => None,
-            }));
+            for item in items {
+                match item {
+                    Item::Account(auth) => found.push((origin, auth)),
+                    Item::Rejected { reason, .. } => rejected.push(reason),
+                }
+            }
         }
     }
     if found.len() > 1 {
         return Err(ErrorCode::SeveralAccounts.into());
     }
-    found.pop().ok_or_else(|| ErrorCode::ImportEmpty.into())
+    found.pop().ok_or_else(|| {
+        let code = if rejected.contains(&RejectReason::MicrosoftAuthenticatorOnly) {
+            ErrorCode::QrMicrosoftOnly
+        } else if rejected.iter().any(|reason| *reason != RejectReason::NotOtpauth) {
+            ErrorCode::QrAccountUnsupported
+        } else if texts.is_empty() {
+            ErrorCode::QrNotFound
+        } else {
+            ErrorCode::QrNotAccount
+        };
+        code.into()
+    })
 }
 
 fn code_view(entry: &Entry, now_ms: u64) -> CodeView {

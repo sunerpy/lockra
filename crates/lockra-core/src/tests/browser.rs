@@ -1279,7 +1279,7 @@ fn scan_at(url: &str, data: &str) -> ScanRequest {
 
 /// A capture of the tab at `url` that is `image`.
 fn image_at(url: &str, image: &[u8]) -> ScanRequest {
-    ScanRequest { facts: facts(url), image: pw(&data_encoding::BASE64.encode(image)) }
+    ScanRequest { facts: facts(url), image: pw(&data_encoding::BASE64.encode(image)), reasons: true }
 }
 
 fn scanned_code(entry_id: Uuid, url: &str, copy: bool) -> ScannedCodeRequest {
@@ -1383,6 +1383,18 @@ async fn the_code_s_time_step_is_the_account_s_and_an_hotp_account_has_none() {
     assert_eq!((again.code.as_str(), again.valid_from_ms, again.valid_until_ms), ("755224", None, None));
 }
 
+/// An extension that does not word why a capture holds no account (Lockra 0.19 and before) hears
+/// `no_account` for every reason, as from the Lockra it was made for.
+#[tokio::test(start_paused = true)]
+async fn an_older_extension_hears_no_account_for_every_reason() {
+    let h = Harness::unlocked().await;
+    let (_, session) = paired(&h).await;
+    for data in ["https://example.com/not-an-account", "https://mysignins.microsoft.com/register?x=1", "otpauth://totp/A:b?secret=GEZDGNBV&algorithm=MD5"] {
+        let older = ScanRequest { reasons: false, ..scan_at(PAGE, data) };
+        assert_eq!(h.core.browser_scan_qr(session, older).await, Err(Refusal::NoAccount), "{data}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_scan_adds_one_account_or_nothing() {
     let h = Harness::unlocked().await;
@@ -1391,13 +1403,14 @@ async fn a_scan_adds_one_account_or_nothing() {
     image::DynamicImage::new_luma8(64, 64).write_to(&mut out, image::ImageFormat::Png).unwrap();
     let blank = out.into_inner();
     assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, &blank)).await, Err(Refusal::NoAccount));
-    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "https://example.com/not-an-account")).await, Err(Refusal::NoAccount));
-    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "otpauth://totp/A:b?secret=GEZDGNBV&algorithm=MD5")).await, Err(Refusal::NoAccount));
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "https://example.com/not-an-account")).await, Err(Refusal::NotAccount));
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "https://mysignins.microsoft.com/register?x=1")).await, Err(Refusal::MicrosoftOnly));
+    assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, "otpauth://totp/A:b?secret=GEZDGNBV&algorithm=MD5")).await, Err(Refusal::AccountUnsupported));
     let two = super::add_one::google(&[("G1", "GEZDGNBV"), ("G2", "MZXW6YTBOI")]);
     assert_eq!(h.core.browser_scan_qr(session, scan_at(PAGE, &two)).await, Err(Refusal::SeveralAccounts));
     // What is no image, no base64, too large, nothing at all, or not the tab's page.
     assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, b"not an image")).await, Err(Refusal::Invalid));
-    let not_base64 = ScanRequest { facts: facts(PAGE), image: pw("data:image/png;base64,iVBORw0KGgo=") };
+    let not_base64 = ScanRequest { facts: facts(PAGE), image: pw("data:image/png;base64,iVBORw0KGgo="), reasons: true };
     assert_eq!(h.core.browser_scan_qr(session, not_base64).await, Err(Refusal::Invalid));
     assert_eq!(h.core.browser_scan_qr(session, image_at(PAGE, &[])).await, Err(Refusal::Invalid));
     let mut over = png_of_qr(&otpauth("Big", "me", SECRET));

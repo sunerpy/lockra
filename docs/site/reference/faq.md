@@ -32,6 +32,24 @@ Work and school accounts keep no secret on the phone that another app can use; n
 the app may also encrypt the others. Set those accounts up again at the service with Lockra as the
 authenticator.
 
+## A QR code adds no account
+
+Lockra adds an account from a QR code that holds an `otpauth://` link, or from Google
+Authenticator's export codes. Other QR codes hold no secret Lockra can use:
+
+- **Microsoft work or school accounts**: the setup page shows a QR code that only Microsoft
+  Authenticator reads. On that page, choose **I want to use a different authenticator app** (on
+  some pages **Set up a different authenticator app**); the page then shows a standard QR code,
+  which Lockra adds. When the page offers no such choice, your organization may allow Microsoft
+  Authenticator only: ask its administrator.
+- **A link to a web page or an app**: such a QR code is not an account.
+- **An account Lockra does not support**: for example one that uses the MD5 algorithm.
+
+When the QR code is too small or partly hidden, zoom in or show it whole, then scan again.
+
+<StatusTag status="building" /> In the next version, Lockra says which of these it found, in the
+app and in the browser extension.
+
 ## Remember on this device is greyed out
 
 No system keychain is available. On Linux, install and start a Secret Service keychain such as

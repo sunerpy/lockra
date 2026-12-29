@@ -232,6 +232,8 @@ export type Incompatible = z.infer<typeof incompatibleSchema>;
 
 export const REJECT_REASONS = [
   "not_otpauth",
+  /** A setup code only Microsoft Authenticator reads (a work or school account's registration). */
+  "microsoft_authenticator_only",
   "md5_algorithm",
   "unknown_algorithm",
   "unknown_type",
@@ -411,11 +413,21 @@ export const ERROR_CODES = [
   "import_unreadable",
   "import_key_file_invalid",
   "several_accounts",
+  /** The image holds no QR code. */
+  "qr_not_found",
+  /** The QR code is not an authenticator account (no otpauth link). */
+  "qr_not_account",
+  /** A setup code only Microsoft Authenticator reads: Microsoft's page offers another app's. */
+  "qr_microsoft_only",
+  /** The account has parameters Lockra does not support. */
+  "qr_account_unsupported",
   "clipboard_empty",
   "clipboard_failed",
   "camera_denied",
   "camera_unavailable",
   "export_expired",
+  /** An account's link or QR code without a recent proof (`entry_reveal`): reveal it again. */
+  "reveal_expired",
   "export_nothing",
   "export_acknowledge_needed",
   "no_restore",
@@ -846,6 +858,12 @@ export const REFUSALS = [
   "no_account",
   /** A scanned image holds more than one account. */
   "several_accounts",
+  /** Its QR code is not an authenticator account (to an extension that words the reasons). */
+  "not_account",
+  /** Its QR code is a setup code only Microsoft Authenticator reads. */
+  "microsoft_only",
+  /** Its account has parameters Lockra does not support. */
+  "account_unsupported",
 ] as const;
 export const refusalSchema = z.enum(REFUSALS);
 export type Refusal = z.infer<typeof refusalSchema>;
@@ -1041,6 +1059,12 @@ export type LoginOutcome = z.infer<typeof loginOutcomeSchema>;
 export const noticeSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("copied"),
+    entry_id: idSchema,
+    clear_after_s: z.number().int().nullable(),
+  }),
+  /** An account's otpauth link is on the clipboard (from its revealed secret's view). */
+  z.object({
+    type: z.literal("uri_copied"),
     entry_id: idSchema,
     clear_after_s: z.number().int().nullable(),
   }),
@@ -1461,6 +1485,8 @@ export const uiCommandSchema = z.discriminatedUnion("command", [
     password: password.optional(),
     reason: z.string().optional(),
   }),
+  /** The revealed account's otpauth link to the clipboard, written and cleared by the app. */
+  z.object({ command: z.literal("entry_copy_uri"), id: idSchema }),
   z.object({ command: z.literal("view_collapse_groups"), groups: z.array(z.string()) }),
   /** The accounts in the order they were dragged into; the code order becomes manual. */
   z.object({ command: z.literal("view_order_entries"), ids: z.array(idSchema) }),
@@ -1640,6 +1666,7 @@ export const SHELL_COMMAND_NAMES = [
   "restore_pick",
   "export_otpauth_file",
   "export_items_file",
+  "entry_qr_save",
   "sync_key_save",
   "sync_pick_folder",
   "browser_enable",
@@ -1666,6 +1693,7 @@ export const PHONE_COMMAND_NAMES = [
   "restore_pick",
   "export_otpauth_file",
   "export_items_file",
+  "entry_qr_save",
   "sync_scan_join",
   "sync_key_save",
   "update_open_release",

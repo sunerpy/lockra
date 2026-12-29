@@ -707,7 +707,7 @@ export const en: Messages = {
     favorite: "Pin to top",
     unfavorite: "Unpin",
     edit: "Edit…",
-    reveal: "Show secret…",
+    reveal: "Show secret and QR code…",
     remove: "Delete…",
     more: "More actions",
     actions: "Account actions",
@@ -803,7 +803,7 @@ export const en: Messages = {
     deleteBody:
       "This cannot be undone without a backup. Turn two-factor authentication off at the service first, or switch it to another method, or you may be locked out.",
     deleteConfirm: "Delete",
-    revealTitle: "Show secret",
+    revealTitle: "Show secret and QR code",
     revealPrompt: "Enter the master password to show the secret and QR code of “{name}”.",
     revealPromptBiometric:
       "Verify to show the secret and QR code of “{name}”, or enter the master password.",
@@ -812,6 +812,11 @@ export const en: Messages = {
     revealWarning: "Anyone who sees this QR code or secret can generate this account's codes.",
     revealSecret: "Secret",
     revealUri: "otpauth link",
+    revealShare: "Another authenticator app can scan this QR code or import this link.",
+    revealCopyUri: "Copy otpauth link",
+    revealSaveQr: "Save QR code image…",
+    revealSaveAck:
+      "I understand the image is not encrypted: anyone who gets it can generate this account's codes",
     linuxCapture: "Linux cannot block screenshots or screen recording; mind any screen sharing.",
   },
   import: {
@@ -1608,11 +1613,19 @@ export const en: Messages = {
     import_key_file_invalid: "The key file is not valid, or does not go with this password",
     several_accounts:
       "There is more than one account here: import them on the Codes page first, then link one",
+    qr_not_found: "The image holds no QR code",
+    qr_not_account:
+      "This QR code is not an authenticator account: Lockra adds QR codes of otpauth links only",
+    qr_microsoft_only:
+      "Only Microsoft Authenticator reads this setup QR code. On Microsoft's setup page, choose to use a different authenticator app, then scan the new QR code",
+    qr_account_unsupported:
+      "The account uses parameters Lockra does not support, such as the MD5 algorithm, an unknown type or a secret that does not decode",
     clipboard_empty: "The clipboard holds no QR code and no otpauth link",
     clipboard_failed: "The clipboard cannot be accessed",
     camera_denied:
       "Lockra may not use the camera: allow it in the system settings, then scan again",
     camera_unavailable: "The camera cannot be opened",
+    reveal_expired: "The secret is no longer shown: show it again, then try again",
     export_expired: "The codes expired; show them again",
     export_nothing: "None of the chosen accounts can go here",
     export_acknowledge_needed: "First confirm that you know the file is not encrypted",
@@ -1677,6 +1690,8 @@ export const en: Messages = {
   },
   reject: {
     not_otpauth: "Not an otpauth link",
+    microsoft_authenticator_only:
+      "Only Microsoft Authenticator reads it: on Microsoft's setup page, choose to use a different authenticator app, then scan the new QR code",
     md5_algorithm: "Uses MD5, which is not supported",
     unknown_algorithm: "Unknown algorithm",
     unknown_type: "Neither TOTP nor HOTP",
@@ -1714,6 +1729,10 @@ export const en: Messages = {
     copiedKept: "Copied",
     copiedName: "Copied {name}'s code · the clipboard clears in {s} s",
     copiedKeptName: "Copied {name}'s code",
+    uriCopied: "Copied the otpauth link · the clipboard clears in {s} s",
+    uriCopiedKept: "Copied the otpauth link",
+    uriCopiedName: "Copied {name}'s otpauth link · the clipboard clears in {s} s",
+    uriCopiedKeptName: "Copied {name}'s otpauth link",
     itemCopied: "Copied the {part} · the clipboard clears in {s} s",
     itemCopiedKept: "Copied the {part}",
     itemCopiedName: "Copied {name}'s {part} · the clipboard clears in {s} s",

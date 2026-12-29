@@ -24,6 +24,9 @@ describe("the extension's words", () => {
     const t = extensionTranslator("zh-CN");
     expect(scanText(t, "no_account")).toBe("窗口中没有找到可以添加的账号二维码。");
     expect(scanText(t, "several_accounts")).toContain("「验证码」页导入");
+    expect(scanText(t, "not_account")).toContain("不是验证器账号");
+    expect(scanText(t, "microsoft_only")).toContain("其他验证器应用");
+    expect(scanText(t, "account_unsupported")).toContain("不支持的参数");
     for (const own of ["too_large", "capture_failed", "update_app"])
       expect(isWorded(own)).toBe(true);
     // A page that changed, or a scan Lockra no longer gives codes for, is the scan's to word.

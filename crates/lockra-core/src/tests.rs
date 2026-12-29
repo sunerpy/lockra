@@ -35,6 +35,7 @@ mod items;
 mod links;
 mod logins;
 mod quick_access;
+mod share;
 mod sync;
 mod tray;
 mod update;

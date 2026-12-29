@@ -318,6 +318,12 @@ export const extensionEn: typeof extensionZhCN = {
     no_account: "No QR code of an account to add was found in the window.",
     several_accounts:
       "There is more than one account in the window: leave one account's QR code in view, or import them on Lockra's Codes page.",
+    not_account:
+      "The QR code in the window is not an authenticator account: Lockra adds QR codes of otpauth links only.",
+    microsoft_only:
+      "Only Microsoft Authenticator reads this setup QR code. On Microsoft's setup page, choose to use a different authenticator app, then add the new QR code.",
+    account_unsupported:
+      "The account in the QR code uses parameters Lockra does not support, such as the MD5 algorithm, an unknown type or a secret that does not decode.",
     too_large:
       "The capture is too large for Lockra: make the browser window smaller and try again.",
     capture_failed: "This page could not be captured.",

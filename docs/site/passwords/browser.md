@@ -351,7 +351,13 @@ only; after that, or on another site, scan again. Lockra must be unlocked and th
 One account at a time: when the window shows QR codes of several accounts, or one QR code holds
 several (an export of Google Authenticator), Lockra adds none and says so; import them on the codes
 page in Lockra instead. When the QR code is too small in the picture, or the picture too large,
-zoom the page or make the browser window smaller, and scan again.
+zoom the page or make the browser window smaller, and scan again. A QR code that holds no account,
+such as the setup code of a Microsoft work or school account, adds nothing either
+([A QR code adds no account](/reference/faq#a-qr-code-adds-no-account)).
+
+<StatusTag status="building" /> In the next version, the card says why: the QR code is not an
+account, only Microsoft Authenticator reads it, or its account has parameters Lockra does not
+support.
 
 Lockra decodes the picture in memory: neither the extension nor Lockra keeps it, and it is never
 written to a log. A page can show any QR code it likes, so add an account only from a site where

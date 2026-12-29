@@ -202,7 +202,7 @@ describe("Codes", () => {
     expect(names()[0]).not.toBe("GitHub");
     for (const [item, dialog] of [
       ["编辑…", "编辑账号"],
-      ["显示密钥…", "显示密钥"],
+      ["显示密钥和二维码…", "显示密钥和二维码"],
     ] as const) {
       await open();
       await user.click(screen.getByRole("menuitem", { name: item }));

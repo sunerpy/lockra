@@ -64,6 +64,16 @@ pub enum ErrorCode {
     /// Several accounts where one is added at once (a login's form links it: board 07-c): a QR
     /// code or a link of several goes through the import instead.
     SeveralAccounts,
+    /// The image holds no QR code (one was looked for: an image file, the clipboard's picture).
+    QrNotFound,
+    /// The QR code is not an authenticator account: there is no `otpauth://` link in it.
+    QrNotAccount,
+    /// The QR code is a setup code only Microsoft Authenticator reads (a work or school account's):
+    /// Microsoft's setup page shows a standard one once another authenticator app is chosen.
+    QrMicrosoftOnly,
+    /// The account in the QR code or the link has parameters Lockra does not support (MD5, an
+    /// unknown type, a secret that does not decode).
+    QrAccountUnsupported,
     /// The clipboard holds neither an image with a QR code nor text with a URI.
     ClipboardEmpty,
     /// The clipboard could not be read or written.
@@ -74,6 +84,9 @@ pub enum ErrorCode {
     CameraUnavailable,
     /// The export session expired or was closed.
     ExportExpired,
+    /// An account's link or QR code was asked for without the proof that shows its secret, or more
+    /// than [`crate::REVEAL_WINDOW`] after it: the secret is shown again first.
+    RevealExpired,
     /// None of the chosen entries can go to that target.
     ExportNothing,
     /// A plain export (logins as CSV) was asked for before the user confirmed that anyone who

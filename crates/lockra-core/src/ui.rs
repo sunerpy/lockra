@@ -801,6 +801,13 @@ pub enum Notice {
         /// Seconds until it is cleared; absent when it stays.
         clear_after_s: Option<u32>,
     },
+    /// An account's `otpauth://` link is on the clipboard (its revealed secret's view).
+    UriCopied {
+        /// Which entry.
+        entry_id: Uuid,
+        /// Seconds until it is cleared; absent when it stays.
+        clear_after_s: Option<u32>,
+    },
     /// A part of a login, or a generated password, is on the clipboard.
     ItemCopied {
         /// Which login; none for a generated password.

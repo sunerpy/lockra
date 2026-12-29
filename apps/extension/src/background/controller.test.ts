@@ -2345,11 +2345,13 @@ describe("a page's QR code", () => {
     const { frame } = await card(context);
     // The window's visible tab as a PNG, to Lockra with the facts of the tab's page.
     expect(browser.captured).toEqual([{ windowId: 1, options: { format: "png" } }]);
+    // It words why a capture holds no account, so Lockra says which reason.
     expect(app.requests.at(-1)).toEqual({
       req: expect.any(Number),
       op: "scan_qr",
       ...PAGE,
       image: IMAGE,
+      reasons: true,
     });
     // Without site access the content script is put in the page for the card.
     expect(browser.injected.at(-1)).toEqual({

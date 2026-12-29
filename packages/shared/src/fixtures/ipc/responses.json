@@ -58,6 +58,21 @@
       "code": "several_accounts"
     },
     {
+      "code": "qr_not_found"
+    },
+    {
+      "code": "qr_not_account"
+    },
+    {
+      "code": "qr_microsoft_only"
+    },
+    {
+      "code": "qr_account_unsupported"
+    },
+    {
+      "code": "reveal_expired"
+    },
+    {
       "code": "feature_unavailable"
     },
     {

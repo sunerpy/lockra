@@ -223,6 +223,7 @@ describe("TauriBackend", () => {
       sync_pick_folder: "C:\\Users\\me\\OneDrive\\Lockra",
       restore_pick: false,
       export_otpauth_file: "x.txt",
+      entry_qr_save: "GitHub-qr.png",
       sync_scan_join: true,
       update_open_release: "https://github.com/sunerpy/lockra/releases/tag/v0.7.0",
     });
@@ -240,6 +241,7 @@ describe("TauriBackend", () => {
     expect(await backend.exportOtpauthFile(["a"], "pw")).toBe("x.txt");
     // Without a password: the fingerprint, with the prompt's words.
     expect(await backend.exportOtpauthFile(["a"], undefined, "export")).toBe("x.txt");
+    expect(await backend.saveEntryQr("a", true)).toBe("GitHub-qr.png");
     const join = { password: "pw", deviceName: "Phone" };
     expect(await backend.scanJoin({ prompt: "Point at it", cancel: "Cancel" }, join)).toBe(true);
     const dav = {
@@ -277,6 +279,7 @@ describe("TauriBackend", () => {
       ["restore_pick", undefined],
       ["export_otpauth_file", { entryIds: ["a"], password: "pw", reason: null }],
       ["export_otpauth_file", { entryIds: ["a"], password: null, reason: "export" }],
+      ["entry_qr_save", { id: "a", acknowledged: true }],
       [
         "sync_scan_join",
         {

@@ -324,6 +324,20 @@ fn logins_export_to_a_file_only_once_the_user_and_a_plain_file_s_risk_are_checke
 }
 
 #[test]
+fn a_qr_code_is_saved_only_after_the_secret_was_shown_and_the_risk_agreed_to() {
+    let shell = shell();
+    shell.dispatch(json!({ "command": "vault_create", "password": PASSWORD })).unwrap();
+    let id = shell.dispatch(json!({ "command": "entry_add_uri", "uri": "otpauth://totp/Example:me?secret=JBSWY3DPEHPK3PXP" })).unwrap()["id"].clone();
+    let save = |acknowledged: bool| shell.invoke("entry_qr_save", json!({ "id": id.clone(), "acknowledged": acknowledged })).unwrap_err()["code"].clone();
+    // Every answer comes before the save dialog would open.
+    assert_eq!(save(false), "export_acknowledge_needed");
+    assert_eq!(save(true), "reveal_expired");
+    // No command of the core's hands the webview the image instead.
+    let rejected = shell.dispatch(json!({ "command": "entry_qr_save", "id": id.clone(), "acknowledged": true })).unwrap_err();
+    assert!(rejected.as_str().is_some_and(|e| e.contains("invalid args")), "{rejected}");
+}
+
+#[test]
 fn the_update_commands_run_through_lockra_dispatch() {
     // A build without an update source refuses, with the core's code.
     let shell = shell();

@@ -98,6 +98,14 @@ export function noticeText(t: TFunction, notice: Notice, name?: string): string 
       return notice.clear_after_s === null
         ? t("notice.copiedKept")
         : t("notice.copied", { s: notice.clear_after_s });
+    case "uri_copied":
+      if (name !== undefined && name !== "")
+        return notice.clear_after_s === null
+          ? t("notice.uriCopiedKeptName", { name })
+          : t("notice.uriCopiedName", { name, s: notice.clear_after_s });
+      return notice.clear_after_s === null
+        ? t("notice.uriCopiedKept")
+        : t("notice.uriCopied", { s: notice.clear_after_s });
     case "item_copied": {
       const part = t(`notice.copiedPart.${notice.part}`);
       if (name !== undefined && name !== "")

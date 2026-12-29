@@ -41,8 +41,8 @@ pub use browser::{
 };
 pub use entry::{AccountColor, Entry, EntryDraft, EntryPatch, EntryView, ExportCompat, Local, MARK_CHARS, PinnedGroup, VAULT_DATA_FORMAT, VaultData};
 pub use error::{CoreError, CoreResult, ErrorCode};
-pub use export::EXPORT_IDLE;
 pub use export::items::{ItemsFile, ItemsFormat};
+pub use export::{EXPORT_IDLE, QrImage};
 pub use import::{Choice, LoginOutcome, Outcome};
 pub use item::{
     AutofillPrefs, Field, ItemKind, MAX_FIELDS, MAX_HISTORY, MAX_NOTES_BYTES, MAX_URLS, Matching, PastValue, Protection, Purpose, SiteRule, SiteRuleKind, Tri,
@@ -57,7 +57,9 @@ pub use logins::{
     AutofillChoice, ConflictView, CopyPart, FieldChange, FieldView, GeneratedPastView, GeneratedView, ItemDraft, ItemPatch, ItemRevealed, ItemView,
     MAX_RULE_DOMAINS, MAX_TAGS, MAX_VALUE_BYTES, PastView, RevealParts, RevealedField, ScoreView, SecretChange, Settle, SiteRuleView, UrlDraft, UrlView,
 };
-pub use session::{AUTO_BACKUP_DEBOUNCE, Core, CoreConfig, FREE_ATTEMPTS, MAX_IMPORT_BYTES, MIN_PASSWORD_CHARS, PickedFile, Ports, RestoreMode, VAULT_FILE};
+pub use session::{
+    AUTO_BACKUP_DEBOUNCE, Core, CoreConfig, FREE_ATTEMPTS, MAX_IMPORT_BYTES, MIN_PASSWORD_CHARS, PickedFile, Ports, REVEAL_WINDOW, RestoreMode, VAULT_FILE,
+};
 pub use session::{GENERATOR_HISTORY_DAYS, GENERATOR_HISTORY_MAX};
 pub use sync::{
     MAX_DEVICE_NAME_CHARS, RELAY_SNAPSHOT_LIMIT, SYNC_DEBOUNCE, SYNC_FOCUS_MIN, SYNC_FOLDER_SETTLE, SYNC_INTERVAL, SYNC_INTERVAL_FOLDER,

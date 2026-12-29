@@ -369,6 +369,7 @@ fn notices() -> Vec<Notice> {
     vec![
         Notice::Copied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::Copied { entry_id: id(1), clear_after_s: None },
+        Notice::UriCopied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::ItemCopied { item_id: Some(id(20)), part: CopiedPart::Password, clear_after_s: Some(30) },
         Notice::ItemCopied { item_id: None, part: CopiedPart::Generated, clear_after_s: None },
         Notice::ItemSaved { item_id: id(20), title: "GitHub".into(), updated: true },
@@ -423,6 +424,7 @@ fn commands() -> Vec<Value> {
         json!({"command": "entry_hotp_next", "id": entry_id}),
         json!({"command": "entry_copy", "id": entry_id}),
         json!({"command": "entry_reveal", "id": entry_id, "password": "a new password"}),
+        json!({"command": "entry_copy_uri", "id": entry_id}),
         json!({"command": "view_collapse_groups", "groups": ["Work", ""]}),
         json!({"command": "view_order_entries", "ids": [id(2).to_string(), entry_id]}),
         json!({"command": "view_order_groups", "groups": ["Work", "", "Money"]}),
@@ -819,6 +821,11 @@ fn response_fixtures() {
         ErrorCode::SyncRegistrationRefused.into(),
         ErrorCode::ImportKeyFileInvalid.into(),
         ErrorCode::SeveralAccounts.into(),
+        ErrorCode::QrNotFound.into(),
+        ErrorCode::QrNotAccount.into(),
+        ErrorCode::QrMicrosoftOnly.into(),
+        ErrorCode::QrAccountUnsupported.into(),
+        ErrorCode::RevealExpired.into(),
         ErrorCode::FeatureUnavailable.into(),
         ErrorCode::ItemNotFound.into(),
         ErrorCode::ItemInvalid.into(),
@@ -940,6 +947,7 @@ fn secret_views_are_flagged_for_the_shell() {
     assert!(!parse(json!({"command": "items_list"})).shows_secret());
     assert!(!parse(json!({"command": "link_suggestions"})).shows_secret(), "ids and levels only");
     assert!(!parse(json!({"command": "item_copy", "id": id(20), "part": {"type": "password"}})).shows_secret(), "the clipboard, not the webview");
+    assert!(!parse(json!({"command": "entry_copy_uri", "id": id(1)})).shows_secret(), "the clipboard, not the webview");
     assert!(!parse(json!({"command": "sync_now"})).shows_secret());
     assert!(!parse(json!({"command": "app_state"})).shows_secret());
     for command in [json!({"command": "secret_view_closed"}), json!({"command": "export_close", "session": id(1)}), json!({"command": "vault_lock"})] {
@@ -1175,6 +1183,12 @@ async fn dispatch_answers_and_leaks_nothing() {
         }
     }
     assert!(clipboard.current().is_some_and(|c| c.len() == 6));
+    // An account's link goes to the clipboard only after the proof that shows its secret.
+    assert_eq!(run(json!({"command": "entry_copy_uri", "id": entry_id})).await.unwrap(), Value::Null, "within the reveal's time");
+    assert!(clipboard.current().is_some_and(|c| c.starts_with("otpauth://totp/") && c.contains(SECRET)));
+    ok(run(json!({"command": "vault_lock"})).await, &mut Vec::new());
+    ok(run(json!({"command": "vault_unlock", "password": "correct horse battery"})).await, &mut Vec::new());
+    assert_eq!(run(json!({"command": "entry_copy_uri", "id": entry_id})).await.unwrap_err().code, ErrorCode::RevealExpired);
     // The remaining commands, each through `dispatch` once. The sealed invitation goes to the
     // clipboard and nothing comes back.
     let sealed = invite["shared"]["text"].as_str().unwrap();

@@ -1430,6 +1430,7 @@ export class Controller {
       op: "scan_qr",
       ...page.facts,
       image: fitted.image,
+      reasons: true,
     });
     return outcome.ok ? scanOf(page, outcome.value) : { failed: outcome.error };
   }

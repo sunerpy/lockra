@@ -30,6 +30,60 @@ pub(crate) struct ExportSession {
     pub(crate) expires_at: Instant,
 }
 
+/// One account's QR code as a PNG, made and not yet saved (「保存二维码图片…」): its bytes stay in
+/// Rust; the shell offers [`Self::name`] in its save dialog and writes it through the core.
+pub struct QrImage {
+    pub(crate) name: String,
+    pub(crate) bytes: Zeroizing<Vec<u8>>,
+}
+
+impl QrImage {
+    /// The name the save dialog offers: the account's issuer (or name), without what a file name
+    /// cannot hold.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Its media type, for the phone's file picker.
+    pub fn mime(&self) -> &'static str {
+        "image/png"
+    }
+
+    /// The PNG.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl std::fmt::Debug for QrImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QrImage").field("name", &self.name).field("bytes", &format_args!("<{} bytes>", self.bytes.len())).finish()
+    }
+}
+
+/// The longest base of a saved code's name, in characters.
+const QR_NAME_CHARS: usize = 40;
+
+/// The name a saved QR code is offered under: `<issuer>-qr.png`, else `<account>-qr.png`, of
+/// letters, digits, `-`, `_` and `.` (spaces become `-`), at most [`QR_NAME_CHARS`] before the
+/// suffix; `account-qr.png` when nothing is left.
+pub(crate) fn qr_file_name(issuer: &str, account: &str) -> String {
+    let clean = |text: &str| {
+        let mut out = String::new();
+        for c in text.chars() {
+            if c.is_alphanumeric() || matches!(c, '_' | '.') {
+                out.push(c);
+            } else if (c == '-' || c.is_whitespace()) && !out.ends_with('-') {
+                out.push('-');
+            }
+        }
+        let trimmed: String = out.trim_matches(|c| c == '-' || c == '.').chars().take(QR_NAME_CHARS).collect();
+        trimmed.trim_end_matches(['-', '.']).to_owned()
+    };
+    let base = [issuer, account].into_iter().map(clean).find(|b| !b.is_empty()).unwrap_or_else(|| "account".to_owned());
+    format!("{base}-qr.png")
+}
+
 /// The pages for `entries` and the entries left out. CPU work (QR encoding): run off the runtime.
 pub(crate) fn build(target: ExportTarget, entries: &[Entry]) -> CoreResult<(Vec<Page>, Vec<Excluded>)> {
     let mut excluded = Vec::new();

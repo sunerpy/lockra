@@ -1,5 +1,6 @@
 // The dialogs of one account, opened through the shell's overlay: add by hand, add from an
-// otpauth link, edit, delete, and reveal (the secret and its QR code, behind the master password).
+// otpauth link, edit, delete, and reveal (the secret and its QR code, behind the master password,
+// with the link copied or the QR code saved by Rust to share the account with another app).
 // A secret typed here passes through React state once and is gone when its dialog closes.
 import {
   ALGORITHMS,
@@ -36,6 +37,7 @@ import {
 } from "@lockra/ui";
 import { type SubmitEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useSubmit } from "../../app/dispatch";
+import { useToaster } from "../../app/notices";
 import { useShell } from "../../app/shell-state";
 
 const DIGITS = ["6", "7", "8"] as const;
@@ -554,7 +556,7 @@ function RevealDialog({ entry, onClose }: { entry: EntryView; onClose: () => voi
       open
       title={name}
       onClose={onClose}
-      width={600}
+      width={640}
       hint={<span data-testid="reveal-countdown">{t("export.hideIn", { s: left })}</span>}
       actions={
         <Button variant="primary" onClick={onClose}>
@@ -587,7 +589,57 @@ function RevealDialog({ entry, onClose }: { entry: EntryView; onClose: () => voi
             )}
           </div>
         </div>
+        <ShareRevealed id={entry.id} />
       </div>
     </Dialog>
+  );
+}
+
+/** The revealed account to another authenticator app: its link to the clipboard, or its QR code to
+ *  a PNG file once the user agreed the image is not encrypted; Rust does both (the webview hears
+ *  the file's name only). The save's outcome is a toast: the view may hide itself while the save
+ *  dialog is open, and the file is written all the same. */
+function ShareRevealed({ id }: { id: string }) {
+  const t = useT();
+  const { backend } = useBackend();
+  const toaster = useToaster();
+  const copying = useSubmit();
+  const [agreed, setAgreed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const copy = () => void copying.run(() => backend.dispatch({ command: "entry_copy_uri", id }));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const name = await backend.saveEntryQr(id, agreed);
+      if (name !== null) toaster.info(t("export.file.saved", { name }));
+    } catch (error) {
+      toaster.error(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3 border-t border-border pt-4" data-testid="reveal-share">
+      <p className="text-[12px] text-fg-muted">{t("entry.revealShare")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button icon="copy" onClick={copy} data-testid="reveal-copy-uri">
+          {t("entry.revealCopyUri")}
+        </Button>
+        <Button
+          icon="download"
+          disabled={!agreed}
+          loading={saving}
+          onClick={() => void save()}
+          data-testid="reveal-save-qr">
+          {t("entry.revealSaveQr")}
+        </Button>
+      </div>
+      <Toggle checked={agreed} onChange={setAgreed} label={t("entry.revealSaveAck")} />
+      {copying.error !== undefined && (
+        <p role="alert" className="text-[12px] text-danger">
+          {errorText(t, copying.error)}
+        </p>
+      )}
+    </div>
   );
 }

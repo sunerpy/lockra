@@ -57,7 +57,7 @@ pub const DEV_BIOMETRIC_ENV: &str = "LOCKRA_DEV_BIOMETRIC";
 pub const MAIN_WINDOW: &str = "main";
 
 /// The shell's Tauri commands, in registration order (lockra-bridge `SHELL_COMMANDS`).
-pub const COMMANDS: [&str; 23] = [
+pub const COMMANDS: [&str; 24] = [
     "lockra_dispatch",
     "codes_subscribe",
     "codes_unsubscribe",
@@ -69,6 +69,7 @@ pub const COMMANDS: [&str; 23] = [
     "restore_pick",
     "export_otpauth_file",
     "export_items_file",
+    "entry_qr_save",
     "sync_key_save",
     "sync_pick_folder",
     "browser_enable",
@@ -382,6 +383,19 @@ async fn export_items_file<R: Runtime>(
     Ok(Some(core.export_items_write(file, path).await?))
 }
 
+/// Save the QR code of the account whose secret was just shown as a PNG, once the user agreed the
+/// image is not encrypted: the core checks both and makes the image before the save dialog opens;
+/// the webview hears the file's name only. `None` when the dialog was cancelled.
+#[tauri::command]
+async fn entry_qr_save<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>, id: Uuid, acknowledged: bool) -> Result<Option<String>, CoreError> {
+    let image = core.entry_qr_image(id, acknowledged).await?;
+    let name = image.name().to_owned();
+    let dialog = app.dialog().clone();
+    let picked = on_dialog_thread(move || dialog.file().add_filter("PNG", &["png"]).set_file_name(name).blocking_save_file()).await?;
+    let Some(path) = picked.and_then(to_path) else { return Ok(None) };
+    Ok(Some(core.entry_qr_write(image, path).await?))
+}
+
 /// Forward every core event to the webview; a vault that is no longer unlocked lifts the
 /// screen-capture protection (auto-lock locks with a secret view open).
 async fn forward_events<R: Runtime>(app: AppHandle<R>, core: Core, tray: bool) {
@@ -502,6 +516,7 @@ pub fn build_app<R: Runtime>(builder: tauri::Builder<R>, options: ShellOptions) 
             restore_pick,
             export_otpauth_file,
             export_items_file,
+            entry_qr_save,
             sync_key_save,
             sync_pick_folder,
             browser::service::browser_enable,

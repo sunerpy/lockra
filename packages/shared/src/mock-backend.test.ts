@@ -194,6 +194,64 @@ describe("MockBackend", () => {
     );
   });
 
+  it("copies a revealed account's link and saves its QR code only after the proof", async () => {
+    const entries = sampleEntries();
+    const backend = new MockBackend({ phase: "unlocked", entries });
+    const { notices } = recorder(backend);
+    const [first, second] = entries.map((e) => e.view);
+    const id = first?.id ?? "";
+    expect(await errorCode(backend.dispatch({ command: "entry_copy_uri", id }))).toBe(
+      "reveal_expired",
+    );
+    expect(await errorCode(backend.saveEntryQr(id, true))).toBe("reveal_expired");
+    await backend.dispatch({ command: "entry_reveal", id, password: MOCK_PASSWORD });
+    expect(await backend.dispatch({ command: "entry_copy_uri", id })).toBeNull();
+    expect(notices()).toContainEqual({ type: "uri_copied", entry_id: id, clear_after_s: 30 });
+    expect(
+      await errorCode(backend.dispatch({ command: "entry_copy_uri", id: second?.id ?? "" })),
+    ).toBe("reveal_expired");
+    expect(await errorCode(backend.saveEntryQr(id, false))).toBe("export_acknowledge_needed");
+    expect(await backend.saveEntryQr(id, true)).toMatch(/-qr\.png$/);
+    backend.cancelNextSave = true;
+    expect(await backend.saveEntryQr(id, true)).toBeNull();
+    await backend.dispatch({ command: "vault_lock" });
+    await backend.dispatch({ command: "vault_unlock", password: MOCK_PASSWORD });
+    expect(await errorCode(backend.dispatch({ command: "entry_copy_uri", id }))).toBe(
+      "reveal_expired",
+    );
+  });
+
+  it("says why a QR code or a link holds no account, as the core does", async () => {
+    const backend = new MockBackend({ phase: "unlocked" });
+    const cases = [
+      ["", "qr_not_found"],
+      ["https://example.com/welcome", "qr_not_account"],
+      ["https://mysignins.microsoft.com/register?code=1", "qr_microsoft_only"],
+      ["phonefactor://activate_account?code=1", "qr_microsoft_only"],
+      ["https://microsoft.com.example.org/", "qr_not_account"],
+      ["otpauth://totp/A:b?secret=not-base32!", "qr_account_unsupported"],
+    ] as const;
+    for (const [text, code] of cases) {
+      backend.setImagePick(text);
+      expect(await errorCode(backend.addEntryFromImage())).toBe(code);
+    }
+    // Clipboard text that only names otpauth holds nothing to add; a Microsoft code's address does.
+    backend.setClipboard("see the otpauth docs");
+    expect(await errorCode(backend.dispatch({ command: "entry_add_clipboard" }))).toBe(
+      "clipboard_empty",
+    );
+    // The import preview names the Microsoft code's reason.
+    await backend.dispatch({
+      command: "import_text",
+      text: "https://mysignins.microsoft.com/register?code=1\nhttps://example.com/",
+    });
+    const rows = (await backend.getState()).import?.candidates ?? [];
+    expect(rows.map((c) => c.status)).toEqual([
+      { type: "unsupported", reason: "microsoft_authenticator_only" },
+      { type: "unsupported", reason: "not_otpauth" },
+    ]);
+  });
+
   it("adds the one account the clipboard or an image holds, at once", async () => {
     const backend = new MockBackend({ phase: "unlocked", clipboard: "nothing here" });
     expect(await errorCode(backend.dispatch({ command: "entry_add_clipboard" }))).toBe(

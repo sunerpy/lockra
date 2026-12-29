@@ -17,7 +17,8 @@ under it.
   choose **Add the QR code's account to Lockra**. No screenshot of your own is needed, and the code
   the service asks for can be filled into its page.
 
-Either way the service then asks for the current code to confirm: copy it from Lockra.
+Either way the service then asks for the current code to confirm: copy it from Lockra. When a QR
+code adds nothing, see [A QR code adds no account](/reference/faq#a-qr-code-adds-no-account).
 
 ## By hand
 

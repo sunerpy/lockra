@@ -310,6 +310,11 @@ export const extensionZhCN = {
     no_account: "窗口中没有找到可以添加的账号二维码。",
     several_accounts:
       "窗口中有不止一个账号：请只让一个账号的二维码显示在窗口中，或在 Lockra 的「验证码」页导入。",
+    not_account: "窗口中的二维码不是验证器账号：Lockra 只能添加 otpauth 链接的二维码。",
+    microsoft_only:
+      "这是只有 Microsoft Authenticator 能读取的设置二维码。请在微软的设置页面选择使用其他验证器应用，再添加新的二维码。",
+    account_unsupported:
+      "二维码里的账号使用了 Lockra 不支持的参数，例如 MD5 算法、未知类型或无法解析的密钥。",
     too_large: "截图太大，无法交给 Lockra：请缩小浏览器窗口后重试。",
     capture_failed: "无法截取这个页面。",
     update_app: "请把 Lockra 更新到最新版本，才能添加网页上的二维码。",
