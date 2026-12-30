@@ -47,7 +47,7 @@ Authenticator's export codes. Other QR codes hold no secret Lockra can use:
 
 When the QR code is too small or partly hidden, zoom in or show it whole, then scan again.
 
-<StatusTag status="building" /> In the next version, Lockra says which of these it found, in the
+<StatusTag status="available" /> From version 0.20.0, Lockra says which of these it found, in the
 app and in the browser extension.
 
 ## Remember on this device is greyed out

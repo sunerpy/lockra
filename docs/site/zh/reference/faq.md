@@ -32,7 +32,7 @@ Lockra 可以从含有 `otpauth://` 链接的二维码添加账号，也可以�
 
 二维码太小或被部分遮挡时，请放大页面或让二维码完整显示，然后重新扫描。
 
-<StatusTag status="building" /> 在下一个版本中，Lockra 会在应用和浏览器扩展中说明遇到的是哪一种情况。
+<StatusTag status="available" /> 自 0.20.0 版起，Lockra 会在应用和浏览器扩展中说明遇到的是哪一种情况。
 
 ## 「在本机记住」显示为灰色
 

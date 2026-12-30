@@ -171,12 +171,12 @@ from the ⋯ menu in the real app (its chip first, its section first in 全部:
 To check on real devices: the pin from the phone's Settings on Android (the touch list of the
 select), and the 收藏 section's drag of an account on a phone.
 
-## Scan reasons, sharing one account and the next code (not released yet)
+## Scan reasons, sharing one account and the next code (0.20.0)
 
 Asked for on 2026-12-29: a Microsoft work account's setup QR code added nothing and Lockra did not
 say why; one account's code should go to someone else as an otpauth QR code. On 2026-12-30: a timed
-account's menu should copy its next code. Covered by unit and component tests only; no smoke run
-exercises them yet.
+account's menu should copy its next code. Released in 0.20.0 (2026-12-30). Covered by unit and
+component tests only; no smoke run exercises them yet.
 
 - **The next code**: a timed account's menu (right click, ⋯, the phone's account page) copies
   the code of the time step after the current one, cleared like a code; a counter's offers none
