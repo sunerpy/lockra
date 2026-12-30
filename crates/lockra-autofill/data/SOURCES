@@ -10,9 +10,9 @@
 # Apple's password-manager-resources (https://github.com/apple/password-manager-resources),
 # Copyright 2020 - 2026 Apple Inc., MIT licence (password-manager-resources/LICENSE.md):
 # the shared-credentials list (equivalent domains) and the per-site password rules.
-password-manager-resources/LICENSE.md 3c3ec19af02df4372c1da21197c99f40a2bc5ef1b0cb972a095aacb292d872b1 https://raw.githubusercontent.com/apple/password-manager-resources/d21740609294a398b5d11f9bd607dcdc17085a9d/LICENSE.md
-password-manager-resources/password-rules.json 4f1d6c0c589a33acee9fc84f4389da2e17346abed7f2f8ef9c2c290f19e42901 https://raw.githubusercontent.com/apple/password-manager-resources/d21740609294a398b5d11f9bd607dcdc17085a9d/quirks/password-rules.json
-password-manager-resources/shared-credentials.json 7c99259b3ab07df082e6f881455f34b8409d96e6146db428af8cbab221027c16 https://raw.githubusercontent.com/apple/password-manager-resources/d21740609294a398b5d11f9bd607dcdc17085a9d/quirks/shared-credentials.json
+password-manager-resources/LICENSE.md 3c3ec19af02df4372c1da21197c99f40a2bc5ef1b0cb972a095aacb292d872b1 https://raw.githubusercontent.com/apple/password-manager-resources/c82a0d0e1cc137568ba49e79a214a936c3d5bcb3/LICENSE.md
+password-manager-resources/password-rules.json 4e22310eda282438fb361c2873099a7aae43566c39a3620856c14c82b4a4de4d https://raw.githubusercontent.com/apple/password-manager-resources/c82a0d0e1cc137568ba49e79a214a936c3d5bcb3/quirks/password-rules.json
+password-manager-resources/shared-credentials.json fc56669a8f12054f6bbd520e386bbbce9f1ac1a89bba3e80426f8922f4bac716 https://raw.githubusercontent.com/apple/password-manager-resources/c82a0d0e1cc137568ba49e79a214a936c3d5bcb3/quirks/shared-credentials.json
 
 # The EFF's large wordlist for passphrases (https://www.eff.org/dice), by the Electronic Frontier
 # Foundation, Creative Commons Attribution 3.0 United States
