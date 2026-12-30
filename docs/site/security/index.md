@@ -87,7 +87,7 @@ this phone does not ask again, and the switch stays in **Settings › Security**
 <StatusTag status="available" /> Available from version 0.8.6.
 
 With **Unlock with fingerprint** on, the phone takes the fingerprint wherever it asked for the
-master password again: showing a secret (**Show secret…**), exporting accounts, showing the
+master password again: showing a secret (**Show secret and QR code…**), exporting accounts, showing the
 recovery key, inviting another device, changing the storage settings, and joining a sync space from
 an invitation or a pairing link. With **Default unlock** on **Fingerprint**, the pages that show a
 secret, the recovery key or an invitation ask for the fingerprint as they open; the export, storage
@@ -117,14 +117,14 @@ respect.
 
 ## Secrets on screen
 
-Showing an account's secret (**Show secret…**) and showing export codes both ask for the master
+Showing an account's secret (**Show secret and QR code…**) and showing export codes both ask for the master
 password again (on a phone with fingerprint unlock on, the fingerprint will do: see
 [The fingerprint instead of the master password](#the-fingerprint-instead-of-the-master-password)),
 and both hide after two minutes. While they are shown, Windows and macOS exclude
 the window from screenshots and screen recording. Linux has no such control: the reveal view says
 so, so mind screen sharing.
 
-<StatusTag status="building" /> In the next version, the view of an account's secret can also copy
+<StatusTag status="available" /> From version 0.20.0, the view of an account's secret can also copy
 its otpauth link, which the clipboard treats as a copied code ([The clipboard](#the-clipboard)),
 and save its QR code as a PNG image once you agree that the image is not encrypted. Both work only
 while the secret is shown. Lockra writes the image where you choose; whoever can read the file can

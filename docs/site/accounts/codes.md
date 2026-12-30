@@ -59,7 +59,7 @@ off, in **Settings › Security**.
 On Windows the copied code is kept out of the clipboard history and cloud clipboard; on Linux and
 macOS it is marked to stay out of clipboard history where the clipboard manager supports it.
 
-<StatusTag status="building" /> In the next version, a time-based account's row menu (the right
+<StatusTag status="available" /> From version 0.20.0, a time-based account's row menu (the right
 click or ⋯; on the phone, a long press or ⋯) also offers **Copy next code**: the code that comes
 after the current one, for a sign-in you will only finish once the current code has run out. It is
 copied and cleared the same way. Counter-based (HOTP) accounts do not offer it: their next code
@@ -214,15 +214,18 @@ The ⋯ button at the end of a row offers:
 
 - **Pin to top** (or **Unpin**): keep the account at the top.
 - **Edit…**: change the service, the account name and the group.
-- **Show secret…**: the secret, its otpauth link and QR code, after the master password, or on a
-  phone with fingerprint unlock on, the fingerprint (see [Security](/security/#secrets-on-screen)).
+- **Copy next code** (a time-based account's): the code after the current one
+  ([Copying a code](#copying-a-code)).
+- **Show secret and QR code…**: the secret, its otpauth link and QR code, after the master password,
+  or on a phone with fingerprint unlock on, the fingerprint (see
+  [Security](/security/#secrets-on-screen)).
 - **Delete…**: remove the account. Turn off two-factor sign-in at the service first, or move it to
   another authenticator, or you may lose access to it.
 
 ## Sharing an account with another app
 
-<StatusTag status="building" /> In the next version, **Show secret…** becomes **Show secret and QR
-code…**, and its view can hand the account to another authenticator app, on this device or on
+<StatusTag status="available" /> From version 0.20.0 (where **Show secret…** became **Show secret
+and QR code…**), its view can hand the account to another authenticator app, on this device or on
 someone else's:
 
 - **Copy otpauth link**: Lockra puts the account's link on the clipboard and clears it after the

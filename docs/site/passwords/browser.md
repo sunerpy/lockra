@@ -355,7 +355,7 @@ zoom the page or make the browser window smaller, and scan again. A QR code that
 such as the setup code of a Microsoft work or school account, adds nothing either
 ([A QR code adds no account](/reference/faq#a-qr-code-adds-no-account)).
 
-<StatusTag status="building" /> In the next version, the card says why: the QR code is not an
+<StatusTag status="available" /> From version 0.20.0, the card says why: the QR code is not an
 account, only Microsoft Authenticator reads it, or its account has parameters Lockra does not
 support.
 
