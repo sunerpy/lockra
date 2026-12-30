@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.0](https://github.com/sunerpy/lockra/compare/v0.19.0...v0.20.0) (2026-12-30)
+
+
+### Features
+
+* 加宽密码页布局，扫码失败说明原因，可分享账号的 otpauth 链接与二维码、复制下一个验证码 ([#245](https://github.com/sunerpy/lockra/issues/245)) ([e1acbd6](https://github.com/sunerpy/lockra/commit/e1acbd61277e881e7db4fb358033e5f05075b82f))
+
+
+### Bug Fixes
+
+* **deps:** 升级 zbus 到 5.19.2、zvariant 到 5.15.2，修复 D-Bus 安全公告 ([#246](https://github.com/sunerpy/lockra/issues/246)) ([ee06a7a](https://github.com/sunerpy/lockra/commit/ee06a7ada68e2764d86dbfd090eed4decacb3bcc))
+
 ## [0.19.0](https://github.com/sunerpy/lockra/compare/v0.18.2...v0.19.0) (2026-12-24)
 
 
