@@ -1810,6 +1810,20 @@ export class MockBackend implements Backend {
         });
         return null;
       }
+      case "entry_copy_next": {
+        const entry = this.entry(command.id);
+        // A counter's next code is the one after the next press, not foretold.
+        if (entry.kind.type !== "totp") throw new LockraError("invalid_parameters");
+        entry.last_used_at_ms = this.now();
+        const clear = this.state.settings.clipboard_clear_seconds;
+        this.changed();
+        this.notice({
+          type: "next_copied",
+          entry_id: entry.id,
+          clear_after_s: clear > 0 ? clear : null,
+        });
+        return null;
+      }
       case "entry_reveal": {
         const entry = this.entry(command.id);
         this.confirmPresence(command.password, command.reason);

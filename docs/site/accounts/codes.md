@@ -59,6 +59,12 @@ off, in **Settings › Security**.
 On Windows the copied code is kept out of the clipboard history and cloud clipboard; on Linux and
 macOS it is marked to stay out of clipboard history where the clipboard manager supports it.
 
+<StatusTag status="building" /> In the next version, a time-based account's row menu (the right
+click or ⋯; on the phone, a long press or ⋯) also offers **Copy next code**: the code that comes
+after the current one, for a sign-in you will only finish once the current code has run out. It is
+copied and cleared the same way. Counter-based (HOTP) accounts do not offer it: their next code
+appears only when you ask for it.
+
 ## Finding an account
 
 Type in the search field at the top of the page, or press `/` or `Ctrl F` to go to it. The list keeps the accounts whose

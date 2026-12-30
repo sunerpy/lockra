@@ -981,13 +981,33 @@ impl Core {
 
     /// Copy the current code; it is cleared again after the configured time if still there.
     pub fn copy_code(&self, id: Uuid) -> CoreResult<()> {
+        let clear_after = self.copy_entry_code(id, |entry, now| Ok(current_code(entry, now)))?;
+        self.notice(Notice::Copied { entry_id: id, clear_after_s: clear_after });
+        Ok(())
+    }
+
+    /// Copy a TOTP account's next code, the one of the time step after the current one (for a
+    /// sign-in that finishes once the current code has run out); cleared as a copied code is. An
+    /// HOTP account has no next code to foretell: `InvalidParameters`.
+    pub fn copy_next_code(&self, id: Uuid) -> CoreResult<()> {
+        let clear_after = self.copy_entry_code(id, |entry, now| match entry.kind {
+            OtpKind::Totp { .. } => code_view(entry, now).next_code.ok_or_else(|| ErrorCode::InvalidParameters.into()),
+            OtpKind::Hotp { .. } => Err(ErrorCode::InvalidParameters.into()),
+        })?;
+        self.notice(Notice::NextCopied { entry_id: id, clear_after_s: clear_after });
+        Ok(())
+    }
+
+    /// Write `code_of`'s code of entry `id` to the clipboard, note the use, and set its clearing;
+    /// the seconds until it is cleared, if it is.
+    fn copy_entry_code(&self, id: Uuid, code_of: impl FnOnce(&Entry, u64) -> CoreResult<String>) -> CoreResult<Option<u32>> {
         let now = self.now_ms();
         let clear_after = {
             let mut st = self.lock();
             let clear_seconds = st.settings.clipboard_clear_seconds;
             let session = unlocked_mut(&mut st)?;
             let entry = session.data.get_mut(id).ok_or(ErrorCode::EntryNotFound)?;
-            let code = Zeroizing::new(current_code(entry, now));
+            let code = Zeroizing::new(code_of(entry, now)?);
             self.shared.ports.clipboard.set_secret_text(&code).map_err(|_| ErrorCode::ClipboardFailed)?;
             entry.last_used_at_ms = Some(now);
             // Recency only: no automatic backup for a copy, and a failed write loses nothing.
@@ -999,8 +1019,7 @@ impl Core {
             (clear_seconds > 0).then_some(clear_seconds)
         };
         self.changed();
-        self.notice(Notice::Copied { entry_id: id, clear_after_s: clear_after });
-        Ok(())
+        Ok(clear_after)
     }
 
     /// The secret, its URI and its QR code, once the user proved to be at this device (the master

@@ -81,12 +81,27 @@ function foldable(key: string): boolean {
 }
 
 /** A row's menu: what it offers and what each choice does, shared by the "⋯" button, the right
- *  click and the buttons beside them. `select` starts a selection with the row ticked. */
+ *  click and the buttons beside them. A timed account's also copies its next code (a counter's next
+ *  code is not foretold). `select` starts a selection with the row ticked. */
 function useRowActions(select?: (entry: EntryView) => void) {
   const t = useT();
   const shell = useShell();
   const dispatch = useDispatch();
   const sections = (entry: EntryView): MenuSection[] => [
+    ...(entry.kind.type === "totp"
+      ? [
+          {
+            items: [
+              {
+                kind: "action" as const,
+                id: "copy_next",
+                label: t("codes.copyNext"),
+                icon: "copy" as const,
+              },
+            ],
+          },
+        ]
+      : []),
     {
       items: [
         {
@@ -117,6 +132,7 @@ function useRowActions(select?: (entry: EntryView) => void) {
   ];
   const run = (entry: EntryView, id: string) => {
     if (id === "select") select?.(entry);
+    else if (id === "copy_next") void dispatch({ command: "entry_copy_next", id: entry.id });
     else if (id === "favorite")
       void dispatch({
         command: "entry_update",

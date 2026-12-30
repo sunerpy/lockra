@@ -221,6 +221,19 @@ describe("MockBackend", () => {
     );
   });
 
+  it("copies a timed account's next code, and refuses a counter's", async () => {
+    const entries = sampleEntries();
+    const backend = new MockBackend({ phase: "unlocked", entries });
+    const { notices } = recorder(backend);
+    const timed = entries.find((e) => e.view.kind.type === "totp")?.view.id ?? "";
+    const counter = entries.find((e) => e.view.kind.type === "hotp")?.view.id ?? "";
+    expect(await backend.dispatch({ command: "entry_copy_next", id: timed })).toBeNull();
+    expect(notices()).toContainEqual({ type: "next_copied", entry_id: timed, clear_after_s: 30 });
+    expect(await errorCode(backend.dispatch({ command: "entry_copy_next", id: counter }))).toBe(
+      "invalid_parameters",
+    );
+  });
+
   it("says why a QR code or a link holds no account, as the core does", async () => {
     const backend = new MockBackend({ phase: "unlocked" });
     const cases = [

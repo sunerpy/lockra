@@ -184,6 +184,27 @@ describe("Codes", () => {
     expect(backend.calls).toContainEqual(expect.objectContaining({ command: "entry_hotp_next" }));
   });
 
+  it("copies a timed account's next code from its menu, which a counter's does not offer", async () => {
+    const { user, backend } = renderApp();
+    await ready();
+    const rowOf = (name: string) =>
+      screen.getAllByTestId("entry-row").find((r) => within(r).queryByText(name) !== null);
+    const github = rowOf("GitHub");
+    if (!github) throw new Error("no GitHub row");
+    fireEvent.contextMenu(github);
+    await user.click(await screen.findByRole("menuitem", { name: "复制下一个验证码" }));
+    expect(backend.calls.at(-1)).toEqual({
+      command: "entry_copy_next",
+      id: github.dataset.entry,
+    });
+    expect(await screen.findByText(/^已复制 GitHub 的下一个验证码/)).toBeInTheDocument();
+    const bank = rowOf("Bank");
+    if (!bank) throw new Error("no Bank row");
+    await user.click(within(bank).getByTestId("row-menu"));
+    expect(await screen.findByRole("menuitem", { name: "编辑…" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "复制下一个验证码" })).not.toBeInTheDocument();
+  });
+
   it("offers favourite, edit, reveal and delete in each row's menu", async () => {
     const { user, backend } = renderApp();
     await ready();
@@ -515,7 +536,9 @@ describe("Codes · row actions", () => {
     fireEvent.contextMenu(row, { clientX: 120, clientY: 80 });
     const menu = screen.getByRole("menu", { name: "账号操作" });
     expect(menu).toHaveStyle({ left: "120px", top: "80px" });
-    expect(within(menu).getByRole("menuitem", { name: "收藏" })).toHaveFocus();
+    // The first item takes the focus: a timed account's starts with its next code.
+    expect(within(menu).getAllByRole("menuitem")[0]).toHaveFocus();
+    expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("复制下一个验证码");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu", { name: "账号操作" })).toBeNull();
     expect(row).toHaveFocus();

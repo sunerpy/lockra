@@ -369,6 +369,7 @@ fn notices() -> Vec<Notice> {
     vec![
         Notice::Copied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::Copied { entry_id: id(1), clear_after_s: None },
+        Notice::NextCopied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::UriCopied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::ItemCopied { item_id: Some(id(20)), part: CopiedPart::Password, clear_after_s: Some(30) },
         Notice::ItemCopied { item_id: None, part: CopiedPart::Generated, clear_after_s: None },
@@ -423,6 +424,7 @@ fn commands() -> Vec<Value> {
         json!({"command": "entries_set_group", "ids": [entry_id], "group": "Work"}),
         json!({"command": "entry_hotp_next", "id": entry_id}),
         json!({"command": "entry_copy", "id": entry_id}),
+        json!({"command": "entry_copy_next", "id": entry_id}),
         json!({"command": "entry_reveal", "id": entry_id, "password": "a new password"}),
         json!({"command": "entry_copy_uri", "id": entry_id}),
         json!({"command": "view_collapse_groups", "groups": ["Work", ""]}),
@@ -948,6 +950,7 @@ fn secret_views_are_flagged_for_the_shell() {
     assert!(!parse(json!({"command": "link_suggestions"})).shows_secret(), "ids and levels only");
     assert!(!parse(json!({"command": "item_copy", "id": id(20), "part": {"type": "password"}})).shows_secret(), "the clipboard, not the webview");
     assert!(!parse(json!({"command": "entry_copy_uri", "id": id(1)})).shows_secret(), "the clipboard, not the webview");
+    assert!(!parse(json!({"command": "entry_copy_next", "id": id(1)})).shows_secret(), "the clipboard, not the webview");
     assert!(!parse(json!({"command": "sync_now"})).shows_secret());
     assert!(!parse(json!({"command": "app_state"})).shows_secret());
     for command in [json!({"command": "secret_view_closed"}), json!({"command": "export_close", "session": id(1)}), json!({"command": "vault_lock"})] {
@@ -1094,6 +1097,9 @@ async fn dispatch_answers_and_leaks_nothing() {
     assert_eq!(run(json!({"command": "browser_unpair", "id": id(42)})).await.unwrap_err().code, ErrorCode::BrowserNotPaired);
     let riskier = json!({"command": "browser_set_policy", "policy": {"fill_otp": true, "copy_otp": true, "auto_submit": true, "confirm_fill": false, "cross_origin_frames": "ask", "on_page_load": true}, "password": "correct horse battery"});
     ok(run(riskier).await, &mut answers);
+    // The next code goes to the clipboard as a code does, and nothing comes back.
+    ok(run(json!({"command": "entry_copy_next", "id": entry_id})).await, &mut answers);
+    assert!(clipboard.current().is_some_and(|c| c.len() == 6));
     // The clipboard holds a code again, for the check below.
     ok(run(json!({"command": "entry_copy", "id": entry_id})).await, &mut answers);
     let error = run(json!({"command": "vault_unlock", "password": "x"})).await;

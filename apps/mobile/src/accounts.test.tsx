@@ -196,6 +196,24 @@ describe("an account's actions on the phone", () => {
     expect(await screen.findByTestId("account-pin")).toHaveTextContent("取消收藏");
   });
 
+  it("copy a timed account's next code, which a counter's page does not offer", async () => {
+    const { user, backend } = renderApp();
+    await ready();
+    const rowOf = (name: string) =>
+      screen.getAllByTestId("entry-row").find((r) => within(r).queryByText(name) !== null);
+    const github = rowOf("GitHub");
+    if (!github) throw new Error("no GitHub row");
+    fireEvent.contextMenu(github);
+    await user.click(await screen.findByTestId("account-copy-next"));
+    expect(await screen.findByTestId("page-codes")).toBeInTheDocument();
+    expect(backend.calls.at(-1)).toEqual({ command: "entry_copy_next", id: github.dataset.entry });
+    const bank = rowOf("Bank");
+    if (!bank) throw new Error("no Bank row");
+    fireEvent.contextMenu(bank);
+    expect(await screen.findByTestId("page-account")).toBeInTheDocument();
+    expect(screen.queryByTestId("account-copy-next")).not.toBeInTheDocument();
+  });
+
   it("edit the names, group and look, then come back", async () => {
     const { user, backend } = renderApp();
     await ready();

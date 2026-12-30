@@ -98,6 +98,14 @@ export function noticeText(t: TFunction, notice: Notice, name?: string): string 
       return notice.clear_after_s === null
         ? t("notice.copiedKept")
         : t("notice.copied", { s: notice.clear_after_s });
+    case "next_copied":
+      if (name !== undefined && name !== "")
+        return notice.clear_after_s === null
+          ? t("notice.nextCopiedKeptName", { name })
+          : t("notice.nextCopiedName", { name, s: notice.clear_after_s });
+      return notice.clear_after_s === null
+        ? t("notice.nextCopiedKept")
+        : t("notice.nextCopied", { s: notice.clear_after_s });
     case "uri_copied":
       if (name !== undefined && name !== "")
         return notice.clear_after_s === null

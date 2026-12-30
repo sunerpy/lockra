@@ -113,6 +113,11 @@ pub enum UiCommand {
         /// Which.
         id: Uuid,
     },
+    /// Copy a TOTP account's next code (the time step after the current one).
+    EntryCopyNext {
+        /// Which.
+        id: Uuid,
+    },
     /// Show the secret, its URI and its QR code. Without a password the biometric check that
     /// unlocks this vault proves the user is there.
     EntryReveal {
@@ -479,7 +484,7 @@ pub enum UiCommand {
 
 /// Every [`UiCommand`] name, in declaration order; the TypeScript schema and the fixtures name
 /// exactly this set (checked by the contract test).
-pub const COMMANDS: [&str; 79] = [
+pub const COMMANDS: [&str; 80] = [
     "app_state",
     "vault_create",
     "vault_unlock",
@@ -499,6 +504,7 @@ pub const COMMANDS: [&str; 79] = [
     "entries_set_group",
     "entry_hotp_next",
     "entry_copy",
+    "entry_copy_next",
     "entry_reveal",
     "entry_copy_uri",
     "view_collapse_groups",
@@ -659,6 +665,7 @@ pub async fn dispatch(core: &Core, command: UiCommand) -> Result<Value, CoreErro
         UiCommand::EntriesSetGroup { ids, group } => unit(core.set_entries_group(&ids, &group))?,
         UiCommand::EntryHotpNext { id } => unit(core.hotp_next(id))?,
         UiCommand::EntryCopy { id } => unit(core.copy_code(id))?,
+        UiCommand::EntryCopyNext { id } => unit(core.copy_next_code(id))?,
         UiCommand::EntryReveal { id, password, reason } => json!(core.reveal(id, password, reason).await?),
         UiCommand::EntryCopyUri { id } => unit(core.copy_uri(id))?,
         UiCommand::ViewCollapseGroups { groups } => unit(core.collapse_groups(groups))?,

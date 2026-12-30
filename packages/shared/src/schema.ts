@@ -1062,6 +1062,12 @@ export const noticeSchema = z.discriminatedUnion("type", [
     entry_id: idSchema,
     clear_after_s: z.number().int().nullable(),
   }),
+  /** A TOTP account's next code is on the clipboard. */
+  z.object({
+    type: z.literal("next_copied"),
+    entry_id: idSchema,
+    clear_after_s: z.number().int().nullable(),
+  }),
   /** An account's otpauth link is on the clipboard (from its revealed secret's view). */
   z.object({
     type: z.literal("uri_copied"),
@@ -1478,6 +1484,8 @@ export const uiCommandSchema = z.discriminatedUnion("command", [
   z.object({ command: z.literal("entries_set_group"), ids: z.array(idSchema), group: z.string() }),
   z.object({ command: z.literal("entry_hotp_next"), id: idSchema }),
   z.object({ command: z.literal("entry_copy"), id: idSchema }),
+  /** A TOTP account's next code (the time step after the current one) to the clipboard. */
+  z.object({ command: z.literal("entry_copy_next"), id: idSchema }),
   /** Without a password, the biometric check that unlocks this vault proves presence. */
   z.object({
     command: z.literal("entry_reveal"),

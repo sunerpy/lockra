@@ -41,7 +41,10 @@ export function ToasterProvider({ store, children }: { store: ToastStore; childr
       push({
         message: noticeText(t, n, name),
         tone: noticeIsProblem(n) ? "danger" : "neutral",
-        ...(n.type === "copied" || n.type === "uri_copied" || n.type === "item_copied"
+        ...(n.type === "copied" ||
+        n.type === "next_copied" ||
+        n.type === "uri_copied" ||
+        n.type === "item_copied"
           ? { icon: "check" as const }
           : {}),
       });
@@ -92,7 +95,7 @@ export function NoticeBridge() {
           return;
         }
         const entry =
-          notice.type === "copied" || notice.type === "uri_copied"
+          notice.type === "copied" || notice.type === "next_copied" || notice.type === "uri_copied"
             ? entries.current.find((e) => e.id === notice.entry_id)
             : undefined;
         toaster.notice(notice, entry ? entry.issuer || entry.account : undefined);

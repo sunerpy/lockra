@@ -801,6 +801,13 @@ pub enum Notice {
         /// Seconds until it is cleared; absent when it stays.
         clear_after_s: Option<u32>,
     },
+    /// A TOTP account's next code (the one after the current time step) is on the clipboard.
+    NextCopied {
+        /// Which entry.
+        entry_id: Uuid,
+        /// Seconds until it is cleared; absent when it stays.
+        clear_after_s: Option<u32>,
+    },
     /// An account's `otpauth://` link is on the clipboard (its revealed secret's view).
     UriCopied {
         /// Which entry.

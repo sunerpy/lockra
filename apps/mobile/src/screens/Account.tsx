@@ -1,5 +1,5 @@
-// One account's actions (a long press on its row, or its ⋯): edit, pin or unpin, show the secret,
-// and delete after asking.
+// One account's actions (a long press on its row, or its ⋯): copy a timed account's next code,
+// edit, pin or unpin, show the secret, and delete after asking.
 import { type EntryView, entryLabel, errorText, parametersText } from "@lockra/shared";
 import {
   Button,
@@ -27,6 +27,10 @@ export function Account({ entry }: { entry: EntryView }) {
     if ((await dispatch({ command: "entry_update", id: entry.id, patch })) !== undefined)
       nav.back();
   };
+  // Back to the list once it is on the clipboard: the next step is pasting it elsewhere.
+  const copyNext = async () => {
+    if ((await dispatch({ command: "entry_copy_next", id: entry.id })) !== undefined) nav.back();
+  };
   return (
     <Page title={t("codes.actions")} testId="page-account">
       <div className="flex flex-col gap-4">
@@ -49,6 +53,14 @@ export function Account({ entry }: { entry: EntryView }) {
           </div>
         </div>
         <Card padding="none" className="p-1">
+          {entry.kind.type === "totp" && (
+            <ActionRow
+              icon="copy"
+              label={t("codes.copyNext")}
+              onClick={() => void copyNext()}
+              testId="account-copy-next"
+            />
+          )}
           <ActionRow
             icon="edit"
             label={t("codes.edit")}
