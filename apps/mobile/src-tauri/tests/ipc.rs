@@ -228,6 +228,12 @@ fn a_backup_goes_out_and_comes_back_through_the_file_picker() {
     assert_eq!(list(PASSWORD).unwrap_err(), json!({ "code": "io_failed" }));
     assert_eq!(files::listed(Ok(Some(files::LIST_NAME.into()))).unwrap().as_deref(), Some(files::LIST_NAME));
     assert_eq!(files::listed(Ok(None)).unwrap(), None);
+    // An account's QR code: the risk agreed to and the secret shown first, then the picker.
+    let save = |acknowledged: bool| shell.invoke("entry_qr_save", json!({ "id": id.clone(), "acknowledged": acknowledged })).unwrap_err();
+    assert_eq!(save(false), json!({ "code": "export_acknowledge_needed" }));
+    assert_eq!(save(true), json!({ "code": "reveal_expired" }));
+    shell.dispatch(json!({ "command": "entry_reveal", "id": id.clone(), "password": PASSWORD })).unwrap();
+    assert_eq!(save(true), json!({ "code": "io_failed" }));
 }
 
 #[test]

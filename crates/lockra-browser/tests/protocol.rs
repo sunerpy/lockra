@@ -163,7 +163,8 @@ fn requests() -> Vec<(&'static str, Request)> {
         ("search", r(12, Op::Search(SearchRequest { text: "exam".into(), top_url: "https://www.example.com/".into() }))),
         ("delete", r(16, Op::Delete(DeleteRequest { item_id: id(1), facts: facts() }))),
         ("link_code", r(18, Op::LinkCode(LinkCodeRequest { item_id: id(1), facts: facts() }))),
-        ("scan_qr", r(20, Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()) }))),
+        ("scan_qr", r(20, Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()), reasons: true }))),
+        ("scan_qr_older", r(20, Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()), reasons: false }))),
         ("scanned_code", r(21, Op::ScannedCode(ScannedCodeRequest { entry_id: id(4), facts: facts(), copy: false }))),
         ("link_scanned", r(23, Op::LinkScanned(LinkScannedRequest { entry_id: id(4), item_id: id(1), facts: page() }))),
     ]
@@ -229,6 +230,9 @@ fn protocol_messages() {
         Refusal::NotFound,
         Refusal::NoAccount,
         Refusal::SeveralAccounts,
+        Refusal::NotAccount,
+        Refusal::MicrosoftOnly,
+        Refusal::AccountUnsupported,
     ];
     let requests = requests();
     for (name, request) in &requests {
@@ -418,11 +422,14 @@ fn answers_read_back_as_what_they_answer() {
 
 #[test]
 fn a_scan_s_request_names_the_page_then_the_capture() {
-    let request = Request { req: 7, op: Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()) }) };
+    let request = Request { req: 7, op: Op::ScanQr(ScanRequest { facts: page(), image: Zeroizing::new("iVBORw0KGgo=".into()), reasons: true }) };
     assert_eq!(
         serde_json::to_string(&request).unwrap(),
-        r#"{"req":7,"op":"scan_qr","frame_url":"https://www.example.com/settings/2fa","top_url":"https://www.example.com/settings/2fa","image":"iVBORw0KGgo="}"#
+        r#"{"req":7,"op":"scan_qr","frame_url":"https://www.example.com/settings/2fa","top_url":"https://www.example.com/settings/2fa","image":"iVBORw0KGgo=","reasons":true}"#
     );
+    // An extension that does not word the reasons (0.19 and before) sends none, and is read so.
+    let older = r#"{"req":7,"op":"scan_qr","frame_url":"https://www.example.com/settings/2fa","top_url":"https://www.example.com/settings/2fa","image":"iVBORw0KGgo="}"#;
+    assert!(matches!(serde_json::from_str::<Request>(older).unwrap().op, Op::ScanQr(ScanRequest { reasons: false, .. })));
     let code = Request { req: 8, op: Op::ScannedCode(ScannedCodeRequest { entry_id: id(4), facts: facts(), copy: false }) };
     assert_eq!(
         serde_json::to_string(&code).unwrap(),

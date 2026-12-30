@@ -475,6 +475,18 @@ pub enum Refusal {
     /// The scanned image holds more than one account: the import in Lockra takes them.
     #[error("several accounts")]
     SeveralAccounts,
+    /// The scanned image's QR code is not an authenticator account (no `otpauth://` link). Only to
+    /// an extension that words it ([`ScanRequest::reasons`]); `NoAccount` otherwise.
+    #[error("not an account")]
+    NotAccount,
+    /// The scanned image's QR code is a setup code only Microsoft Authenticator reads: Microsoft's
+    /// page shows a standard one once another authenticator app is chosen. Only with `reasons`.
+    #[error("microsoft only")]
+    MicrosoftOnly,
+    /// The scanned image's account has parameters Lockra does not support (MD5, an unknown type,
+    /// a secret that does not decode). Only with `reasons`.
+    #[error("account unsupported")]
+    AccountUnsupported,
 }
 
 /// What an extension says of itself. Shown to the user; no decision rests on it.
@@ -751,12 +763,17 @@ pub struct ScanRequest {
     pub facts: FrameFacts,
     /// The capture, PNG or JPEG, in base64: at most [`MAX_SCAN_BYTES`] once decoded.
     pub image: Zeroizing<String>,
+    /// The extension words why a capture holds no account to add ([`Refusal::NotAccount`],
+    /// [`Refusal::MicrosoftOnly`], [`Refusal::AccountUnsupported`]); an older one sends nothing and
+    /// hears [`Refusal::NoAccount`] for each.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasons: bool,
 }
 
 impl fmt::Debug for ScanRequest {
     /// Without the capture: a screenshot of the page is not for a log.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ScanRequest").field("facts", &self.facts).field("image_chars", &self.image.len()).finish()
+        f.debug_struct("ScanRequest").field("facts", &self.facts).field("image_chars", &self.image.len()).field("reasons", &self.reasons).finish()
     }
 }
 

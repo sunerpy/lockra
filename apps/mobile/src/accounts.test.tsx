@@ -196,6 +196,24 @@ describe("an account's actions on the phone", () => {
     expect(await screen.findByTestId("account-pin")).toHaveTextContent("取消收藏");
   });
 
+  it("copy a timed account's next code, which a counter's page does not offer", async () => {
+    const { user, backend } = renderApp();
+    await ready();
+    const rowOf = (name: string) =>
+      screen.getAllByTestId("entry-row").find((r) => within(r).queryByText(name) !== null);
+    const github = rowOf("GitHub");
+    if (!github) throw new Error("no GitHub row");
+    fireEvent.contextMenu(github);
+    await user.click(await screen.findByTestId("account-copy-next"));
+    expect(await screen.findByTestId("page-codes")).toBeInTheDocument();
+    expect(backend.calls.at(-1)).toEqual({ command: "entry_copy_next", id: github.dataset.entry });
+    const bank = rowOf("Bank");
+    if (!bank) throw new Error("no Bank row");
+    fireEvent.contextMenu(bank);
+    expect(await screen.findByTestId("page-account")).toBeInTheDocument();
+    expect(screen.queryByTestId("account-copy-next")).not.toBeInTheDocument();
+  });
+
   it("edit the names, group and look, then come back", async () => {
     const { user, backend } = renderApp();
     await ready();
@@ -249,6 +267,23 @@ describe("an account's actions on the phone", () => {
     await user.click(screen.getByRole("button", { name: "完成" }));
     expect(await screen.findByTestId("page-account")).toBeInTheDocument();
     expect(backend.calls.at(-1)).toEqual({ command: "secret_view_closed" });
+  });
+
+  it("copy the shown link, and save the QR code once the risk is agreed to", async () => {
+    const { user, backend } = renderApp();
+    await ready();
+    await user.click(screen.getAllByTestId("row-more")[0] as HTMLElement);
+    await user.click(await screen.findByTestId("account-reveal"));
+    await user.type(await screen.findByLabelText("主密码"), `${MOCK_PASSWORD}{Enter}`);
+    expect(await screen.findByTestId("revealed-secret")).toBeInTheDocument();
+    const id = backend.calls.find((c) => c.command === "entry_reveal")?.id;
+    await user.click(screen.getByRole("button", { name: "复制 otpauth 链接" }));
+    expect(backend.calls.at(-1)).toEqual({ command: "entry_copy_uri", id });
+    const save = screen.getByRole("button", { name: "保存二维码图片…" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("switch", { name: /我知道图片没有加密/ }));
+    await user.click(save);
+    expect(await screen.findByText(/^已保存：.+-qr\.png$/)).toBeInTheDocument();
   });
 
   it("show the secret after the fingerprint, asked by itself where it is the default unlock", async () => {

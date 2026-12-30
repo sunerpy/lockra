@@ -92,9 +92,17 @@
       "id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001"
     },
     {
+      "command": "entry_copy_next",
+      "id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001"
+    },
+    {
       "command": "entry_reveal",
       "id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001",
       "password": "a new password"
+    },
+    {
+      "command": "entry_copy_uri",
+      "id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001"
     },
     {
       "command": "view_collapse_groups",
@@ -214,6 +222,7 @@
         },
         "group_codes": false,
         "hide_codes": true,
+        "item_rows": "compact",
         "item_sort": "recent",
         "locale": "zh-cn",
         "quick_access_shortcut": "CommandOrControl+Shift+Space",
@@ -531,6 +540,7 @@
     "restore_pick",
     "export_otpauth_file",
     "export_items_file",
+    "entry_qr_save",
     "sync_scan_join",
     "sync_key_save",
     "update_open_release"
@@ -547,6 +557,7 @@
     "restore_pick",
     "export_otpauth_file",
     "export_items_file",
+    "entry_qr_save",
     "sync_key_save",
     "sync_pick_folder",
     "browser_enable",

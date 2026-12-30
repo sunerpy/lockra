@@ -88,6 +88,7 @@
           "exclude": ""
         },
         "item_sort": "name",
+        "item_rows": "standard",
         "browser_integration": false,
         "run_in_background": false,
         "quick_access_shortcut": null
@@ -128,6 +129,22 @@
       "type": "copied",
       "entry_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001",
       "clear_after_s": null
+    }
+  },
+  {
+    "type": "notice",
+    "notice": {
+      "type": "next_copied",
+      "entry_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001",
+      "clear_after_s": 30
+    }
+  },
+  {
+    "type": "notice",
+    "notice": {
+      "type": "uri_copied",
+      "entry_id": "0f3f1a1e-8d4b-4c8e-9f7a-000000000001",
+      "clear_after_s": 30
     }
   },
   {

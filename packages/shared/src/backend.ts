@@ -104,6 +104,10 @@ export interface Backend {
     password?: string,
     reason?: string,
   ): Promise<string | null>;
+  /** Native save dialog (the phone's file picker) → the QR code of the account whose secret was
+   *  just revealed, as a PNG made in Rust once the user `acknowledged` it is not encrypted; the
+   *  image never comes here. The file name, or `null` when cancelled. */
+  saveEntryQr(id: string, acknowledged: boolean): Promise<string | null>;
   /** Native save dialog (the phone's file picker) → the logins `ids` as a KeePass database or
    *  Bitwarden's plain CSV, made in Rust once the user proved to be there; the file never comes
    *  here. The file name, or `null` when cancelled. */

@@ -320,7 +320,11 @@ Authenticator is one standard `otpauth://totp` QR code per account, SHA1 / 6 dig
 ## 8. QR codes
 
 Encoded by the core as SVG: black modules on a white background, a 4-module quiet zone; the
-webview shows them through an `<img>` data URL, so nothing in the SVG can run. Decoded with rxing
+webview shows them through an `<img>` data URL, so nothing in the SVG can run. From 0.20 one
+account's code can also be saved as a PNG (`entry_qr_save`, within two minutes of its
+`entry_reveal`): the same code at level M, whole pixels per module, at least 512 pixels a side,
+written by the core where the user chose and named after the issuer (`<issuer>-qr.png`, letters,
+digits, `-`, `_` and `.` only). Decoded with rxing
 from PNG, JPEG and WebP images (several codes per image, photos at an angle); a picked file's type
 is judged from its first bytes, not its name: Lockra magic, `SQLite format 3`, an image, or text.
 
@@ -328,14 +332,24 @@ A login's form adds one account on the spot to link it (board 07-c): `entry_add_
 the clipboard (an image's QR codes, else text with an `otpauth` link) and the desktop shell's
 `entry_add_image` an image picked in its open dialog. What they hold is read as the import reads it
 (Google Authenticator export codes included), but nothing goes to the preview: exactly one account
-the vault can take is added at once and its id answered; none is `import_empty` (`clipboard_empty`
-for an empty clipboard), several are `several_accounts`, to go through the import instead.
+the vault can take is added at once and its id answered; several are `several_accounts`, to go
+through the import instead. None says why (from 0.20; `import_empty` before): `qr_microsoft_only`
+for a setup code only Microsoft Authenticator reads (a `phonefactor:` or `msauth:` link, or an
+address of microsoft.com, microsoftonline.com, microsoftonline.cn, azure.cn, aka.ms or live.com;
+the import preview lists it as `microsoft_authenticator_only`), `qr_account_unsupported` for an
+account the import rejects (MD5, an unknown type, a secret that does not decode),
+`qr_not_found` for an image without a QR code, `qr_not_account` for codes that hold no account
+(`clipboard_empty` for an empty clipboard, and for text that only names otpauth).
 
 From 0.17 the browser extension's scan (§10, `scan_qr`) is a third source: the browser's capture of
 the tab's visible part, PNG or JPEG of at most 360 KiB, decoded in memory the same way but held to
 4096 pixels a side (a larger side, as the image's header says, is not decoded: `invalid`). It adds
 exactly one account as the other two do (`no_account` for none, `several_accounts` for more), and
 answers the one the vault has already (the same secret and code parameters) instead of refusing it.
+From 0.20 an extension that sends `"reasons": true` hears why there is none: `no_account` for no
+QR code, `not_account`, `microsoft_only` and `account_unsupported` as `qr_not_account`,
+`qr_microsoft_only` and `qr_account_unsupported` above; an extension that sends no `reasons`
+hears `no_account` for each.
 
 ## 9. Sync
 
@@ -594,7 +608,8 @@ id>"` on the first message of a session's handshake. `hello` carries a plain JSO
   image is read, and other requests are answered meanwhile.
 - **Scans** (from 0.17; `status` then says `"scan_qr": true`, absent from an older Lockra: false,
   and the extension offers no scan but asks for an update). `scan_qr` carries the tab's page
-  (`frame_url` and `top_url` of its top frame, no `frame_chain`) and `image`: the browser's capture
+  (`frame_url` and `top_url` of its top frame, no `frame_chain`), from 0.20 `"reasons": true` (the
+  extension words why a capture holds no account, §8) and `image`: the browser's capture
   of the tab's visible part, taken at the user's click (the menu item, the command, the popup's
   button), PNG or JPEG in base64, at most 360 KiB once decoded and 4096 pixels a side
   (`limits` in the vectors). It counts with the fills before the image is read; the app reads it
@@ -619,11 +634,13 @@ id>"` on the first message of a session's handshake. `hello` carries a plain JSO
   `{}`. Another session, another site, an account it did not scan or a scan more than five minutes
   old gets `no_match`, an account deleted meanwhile `not_found`; scanning the account again starts
   the five minutes over. A scan in a frame, or an image that is not base64, is empty, too large or
-  unreadable gets `invalid`; one that holds no account the vault can take `no_account`, several
-  `several_accounts`.
+  unreadable gets `invalid`; one that holds no account the vault can take `no_account` (with
+  `reasons`, `not_account`, `microsoft_only` or `account_unsupported` where it holds a QR code),
+  several `several_accounts`.
 - **Refusals**: `unavailable`, `locked`, `not_paired`, `paused`, `busy`, `invalid`, `never_fill`,
   `never_save`, `no_match`, `cross_origin`, `http_downgrade`, `protected`, `denied`, `expired`,
-  `rate_limited`, `not_found`, and from 0.17 `no_account` and `several_accounts` (a scan's).
+  `rate_limited`, `not_found`, from 0.17 `no_account` and `several_accounts` (a scan's), and from
+  0.20 `not_account`, `microsoft_only` and `account_unsupported` (a scan's, with `reasons`).
 - **Pushes** besides the pairing ones: `revoked` when the user removes the pairing (the session
   ends). As the vault locks, every session ends and the connection hears `{"op": "state",
 "state": "locked"}`.

@@ -26,6 +26,9 @@ pub enum Origin {
 pub enum RejectReason {
     /// The text is not an `otpauth://` or `otpauth-migration://` URI.
     NotOtpauth,
+    /// A setup code only Microsoft Authenticator reads (a work or school account's registration):
+    /// Microsoft's setup page offers a standard code once another authenticator app is chosen.
+    MicrosoftAuthenticatorOnly,
     /// HMAC-MD5 (Google's migration format allows it; RFC 6238 does not).
     Md5Algorithm,
     /// An algorithm other than SHA1, SHA256, SHA512.

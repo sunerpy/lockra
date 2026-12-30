@@ -117,7 +117,9 @@ describe("Passwords", () => {
   it("selects with a click or the arrows, shows the details and copies with Enter", async () => {
     const { user, backend } = renderPasswords();
     const page = await openPage(user);
-    expect(page.getByTestId("item-detail-empty")).toHaveTextContent("选择一个登录项");
+    expect(page.getByTestId("items-overview")).toHaveTextContent(
+      "详情会显示在这里。也可以按 ↑ ↓ 在列表中移动。",
+    );
     await user.click(row("GitHub"));
     expect(row("GitHub")).toHaveAttribute("aria-selected", "true");
     expect(detail().getByRole("heading", { level: 2, name: "GitHub" })).toBeInTheDocument();
@@ -133,6 +135,145 @@ describe("Passwords", () => {
     expect(within(row("GitHub")).getByTestId("row-copied")).toHaveTextContent("已复制密码");
     await user.click(within(row("Figma")).getByTestId("row-copy-username"));
     expect(lastCall(backend, "item_copy")).toMatchObject({ part: { type: "email" } });
+  });
+
+  it("keeps the header and the tools in place while the list and the details scroll on their own", async () => {
+    const { user } = renderPasswords();
+    const page = await openPage(user);
+    expect(screen.getByTestId("page-passwords")).toHaveClass(
+      "flex",
+      "h-full",
+      "min-h-0",
+      "flex-col",
+    );
+    expect(page.getByTestId("page-header")).toHaveClass("shrink-0");
+    expect(page.getByTestId("passwords-tools")).toHaveClass("shrink-0");
+    const split = page.getByTestId("passwords-split");
+    expect(split).toHaveClass(
+      "grid",
+      // A floor: many rows of filters push the page down rather than squeeze the list away.
+      "min-h-[320px]",
+      "flex-1",
+      "grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
+    );
+    expect(split).not.toHaveClass("items-start");
+    // The list scrolls in its card; its section headings stay at the top of it, on the card's
+    // surface (its opaque role: 澄空's fill would let the rows show through).
+    const scroller = page.getByTestId("passwords-scroll");
+    expect(scroller).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    expect(within(scroller).getByTestId("passwords-list")).toBeInTheDocument();
+    const headings = page.getAllByTestId("passwords-group-toggle");
+    expect(headings).toHaveLength(3);
+    for (const heading of headings)
+      expect(heading).toHaveClass("sticky", "top-0", "bg-surface-solid");
+    // The detail column: as tall as the list, its card scrolling on its own, no sticky wrapper.
+    const column = page.getByTestId("passwords-detail");
+    expect(column).toHaveClass("min-h-0");
+    expect(column).not.toHaveClass("sticky");
+    expect(page.getByTestId("items-overview")).toHaveClass("h-full", "overflow-y-auto");
+    await user.click(row("GitHub"));
+    const card = screen.getByTestId("item-detail");
+    expect(card.parentElement).toBe(column);
+    expect(card).toHaveClass("h-full", "overflow-y-auto");
+    expect(card.className).not.toMatch(/max-h-/);
+  });
+
+  it("shows an overview while no login is selected: the counts, the logins used last; a click opens one", async () => {
+    const { user } = renderPasswords();
+    const page = await openPage(user);
+    const overview = within(page.getByTestId("items-overview"));
+    expect(overview.getByRole("heading", { level: 2, name: "概览" })).toBeInTheDocument();
+    expect(overview.getByTestId("overview-logins")).toHaveTextContent(/^登录项12$/);
+    expect(overview.getByTestId("overview-with-code")).toHaveTextContent(/^带验证码4$/);
+    expect(overview.getByTestId("overview-favorites")).toHaveTextContent(/^收藏3$/);
+    expect(overview.getByTestId("overview-groups")).toHaveTextContent(/^分组2$/);
+    // Figma was used last, then GitHub; the others never were.
+    expect(overview.getByRole("heading", { level: 3, name: "最近使用" })).toBeInTheDocument();
+    const recent = overview.getAllByTestId("overview-recent");
+    expect(recent.map((r) => r.querySelector(".truncate")?.textContent)).toEqual([
+      "Figma",
+      "GitHub",
+    ]);
+    expect(recent[0]).toHaveTextContent("alex@acme.dev");
+    expect(page.getByTestId("items-overview")).toHaveTextContent("详情会显示在这里");
+    await user.click(recent[0] ?? document.body);
+    expect(row("Figma")).toHaveAttribute("aria-selected", "true");
+    expect(detail().getByRole("heading", { level: 2, name: "Figma" })).toBeInTheDocument();
+    expect(page.queryByTestId("items-overview")).toBeNull();
+    // The overview is gone with the button that was clicked: the focus moves to the login's row,
+    // where ↑ ↓ and Enter go on working.
+    await vi.waitFor(() => expect(row("Figma")).toHaveFocus());
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toHaveAttribute("data-testid", "password-row");
+    expect(document.activeElement).not.toBe(row("Figma"));
+  });
+
+  it("lists the logins added last while none was used, six at most, and counts only codes that exist", async () => {
+    const github = mockEntry("GitHub", "octocat");
+    const items = Array.from({ length: 8 }, (_, i) => ({
+      view: mockItemView(`登录 ${i + 1}`, {
+        username: `user${i + 1}`,
+        created_at_ms: 1_790_000_000_000 + i * 60_000,
+        // One linked to an account that exists, one to an account since deleted.
+        totp_entry: i === 0 ? github.view.id : i === 1 ? "gone" : null,
+      }),
+    }));
+    const { user } = renderPasswords({ entries: [github], items });
+    const page = await openPage(user);
+    const overview = within(page.getByTestId("items-overview"));
+    expect(overview.getByTestId("overview-logins")).toHaveTextContent(/8$/);
+    expect(overview.getByTestId("overview-with-code")).toHaveTextContent(/1$/);
+    expect(overview.getByTestId("overview-favorites")).toHaveTextContent(/0$/);
+    expect(overview.getByTestId("overview-groups")).toHaveTextContent(/0$/);
+    expect(overview.queryByRole("heading", { level: 3, name: "最近使用" })).toBeNull();
+    expect(overview.getByRole("heading", { level: 3, name: "最近添加" })).toBeInTheDocument();
+    expect(
+      overview
+        .getAllByTestId("overview-recent")
+        .map((r) => r.querySelector(".truncate")?.textContent),
+    ).toEqual(["登录 8", "登录 7", "登录 6", "登录 5", "登录 4", "登录 3"]);
+  });
+
+  it("switches the rows to 紧凑 and back, the choice kept in the settings", async () => {
+    const { user, backend } = renderPasswords();
+    const page = await openPage(user);
+    const control = page.getByTestId("passwords-rows");
+    expect(control).toHaveAccessibleName("行高");
+    // Between the sort and the list's ⋯.
+    expect(
+      page.getByTestId("passwords-sort").compareDocumentPosition(control) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      control.compareDocumentPosition(page.getByTestId("passwords-more")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const choice = within(control);
+    expect(choice.getByRole("radio", { name: "标准" })).toHaveAttribute("aria-checked", "true");
+    expect(rows().filter((r) => r.hasAttribute("data-compact"))).toEqual([]);
+    await user.click(choice.getByRole("radio", { name: "紧凑" }));
+    expect(lastCall(backend, "settings_set")).toMatchObject({
+      settings: { item_rows: "compact", item_sort: "name" },
+    });
+    await vi.waitFor(() =>
+      expect(choice.getByRole("radio", { name: "紧凑" })).toHaveAttribute("aria-checked", "true"),
+    );
+    expect(rows()).toHaveLength(12);
+    expect(rows().every((r) => r.dataset.compact === "true")).toBe(true);
+    await user.click(choice.getByRole("radio", { name: "标准" }));
+    expect(lastCall(backend, "settings_set")).toMatchObject({
+      settings: { item_rows: "standard" },
+    });
+    await vi.waitFor(() =>
+      expect(rows().filter((r) => r.hasAttribute("data-compact"))).toEqual([]),
+    );
+  });
+
+  it("opens with the rows the settings keep", async () => {
+    const { user } = renderPasswords({ settings: { item_rows: "compact" } });
+    await openPage(user);
+    expect(rows()).toHaveLength(12);
+    expect(rows().every((r) => r.dataset.compact === "true")).toBe(true);
   });
 
   it("links a login's code from its detail, changes it and unlinks it, without the edit dialog", async () => {
@@ -413,7 +554,8 @@ describe("Passwords", () => {
     expect(lastCall(backend, "item_delete")).toMatchObject({ ids: [expect.any(String)] });
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(names()).not.toContain("GitHub 公司");
-    expect(screen.getByTestId("item-detail-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("items-overview")).toBeInTheDocument();
+    expect(screen.queryByTestId("item-detail")).toBeNull();
   });
 
   it("settles a conflict with the other value (board 05-c)", async () => {
@@ -940,5 +1082,26 @@ describe("Link suggestions", () => {
     await vi.waitFor(() => expect(lastCall(backend, "link_suggestions")).toBeDefined());
     await act(async () => {});
     expect(page.queryByTestId("passwords-link-suggestions")).toBeNull();
+    // Nor does the overview speak of them.
+    expect(page.getByTestId("items-overview")).toBeInTheDocument();
+    expect(page.queryByTestId("overview-links")).toBeNull();
+  });
+
+  it("opens the same suggestions from the overview's 查看", async () => {
+    const vault = linkVault();
+    const { user } = renderPasswords({ entries: vault.entries, items: vault.items });
+    const page = await openPage(user);
+    const tools = await page.findByTestId("passwords-link-suggestions");
+    const n = /（(\d+)）/.exec(tools.textContent ?? "")?.[1];
+    expect(Number(n)).toBeGreaterThan(0);
+    const line = page.getByTestId("overview-links");
+    expect(line).toHaveTextContent(`${n} 条关联建议`);
+    await user.click(within(line).getByRole("button", { name: "查看" }));
+    // One dialog, the tools' own.
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const dialog = within(screen.getByRole("dialog", { name: "关联建议" }));
+    expect(dialog.getAllByTestId("link-suggestion").length).toBeGreaterThan(0);
+    await user.click(dialog.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -171,6 +171,26 @@ from the ⋯ menu in the real app (its chip first, its section first in 全部:
 To check on real devices: the pin from the phone's Settings on Android (the touch list of the
 select), and the 收藏 section's drag of an account on a phone.
 
+## Scan reasons, sharing one account and the next code (not released yet)
+
+Asked for on 2026-12-29: a Microsoft work account's setup QR code added nothing and Lockra did not
+say why; one account's code should go to someone else as an otpauth QR code. On 2026-12-30: a timed
+account's menu should copy its next code. Covered by unit and component tests only; no smoke run
+exercises them yet.
+
+- **The next code**: a timed account's menu (right click, ⋯, the phone's account page) copies
+  the code of the time step after the current one, cleared like a code; a counter's offers none
+  (`the_next_code_of_a_timed_account_is_copied_and_cleared`, `Codes.test.tsx`, `accounts.test.tsx`).
+- **Sharing one account**: its otpauth link is copied (by Rust, cleared like a code) and its QR code
+  saved as a PNG only within two minutes of the proof that shows its secret, the image only after
+  the switch that says it is not encrypted (`a_revealed_accounts_link_is_copied_and_cleared`,
+  `a_revealed_accounts_qr_code_is_saved_as_a_private_png`, `EntryDialogs.test.tsx`,
+  `accounts.test.tsx`).
+- **A QR code without an account** says why: none in the image, not an account, a setup code only
+  Microsoft Authenticator reads, or an account Lockra does not support
+  (`a_code_without_an_account_says_why`, `a_scan_adds_one_account_or_nothing`,
+  `an_older_extension_hears_no_account_for_every_reason`).
+
 ## Verified on real devices
 
 - **Touch ID**, by the owner on a Mac with 0.6.0 (2026-10-03): with 0.5.1 the locked screen showed

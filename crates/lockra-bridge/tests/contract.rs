@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use lockra_bridge::{COMMANDS, PHONE_COMMANDS, SHELL_COMMANDS, UiCommand, dispatch};
 use lockra_core::fakes::{FakeBiometrics, FakeClipboard, FakeClock, FakeKeychain, FakeTransport, FakeUpdater, RecordingSink};
-use lockra_core::settings::{AccentId, AutoBackup, CodesView, DefaultUnlock, Density, LocaleSetting, Settings, SortOrder, ThemeId};
+use lockra_core::settings::{AccentId, AutoBackup, CodesView, DefaultUnlock, Density, ItemRows, LocaleSetting, Settings, SortOrder, ThemeId};
 use lockra_core::ui::{
     AwaitingKind, AwaitingView, BackupFailure, BackupView, BiometricKind, BiometricView, CandidateAction, CandidateStatus, CandidateView, CodeView, CodesFrame,
     ConflictReason, CopiedPart, DeviceUnlockView, Excluded, ExportPage, ExportStarted, ExportTarget, Features, GeneratorStatus, GoogleBatchView, ImportSource,
@@ -141,6 +141,7 @@ fn settings() -> Settings {
         run_in_background: true,
         quick_access_shortcut: Some(QUICK_ACCESS_SHORTCUT.into()),
         item_sort: lockra_core::settings::ItemSort::Recent,
+        item_rows: ItemRows::Compact,
         generator: GeneratorOptions::Passphrase(PassphraseOptions { words: 5, separator: " ".into(), capitalize: true, number: true }),
     }
 }
@@ -368,6 +369,8 @@ fn notices() -> Vec<Notice> {
     vec![
         Notice::Copied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::Copied { entry_id: id(1), clear_after_s: None },
+        Notice::NextCopied { entry_id: id(1), clear_after_s: Some(30) },
+        Notice::UriCopied { entry_id: id(1), clear_after_s: Some(30) },
         Notice::ItemCopied { item_id: Some(id(20)), part: CopiedPart::Password, clear_after_s: Some(30) },
         Notice::ItemCopied { item_id: None, part: CopiedPart::Generated, clear_after_s: None },
         Notice::ItemSaved { item_id: id(20), title: "GitHub".into(), updated: true },
@@ -421,7 +424,9 @@ fn commands() -> Vec<Value> {
         json!({"command": "entries_set_group", "ids": [entry_id], "group": "Work"}),
         json!({"command": "entry_hotp_next", "id": entry_id}),
         json!({"command": "entry_copy", "id": entry_id}),
+        json!({"command": "entry_copy_next", "id": entry_id}),
         json!({"command": "entry_reveal", "id": entry_id, "password": "a new password"}),
+        json!({"command": "entry_copy_uri", "id": entry_id}),
         json!({"command": "view_collapse_groups", "groups": ["Work", ""]}),
         json!({"command": "view_order_entries", "ids": [id(2).to_string(), entry_id]}),
         json!({"command": "view_order_groups", "groups": ["Work", "", "Money"]}),
@@ -818,6 +823,11 @@ fn response_fixtures() {
         ErrorCode::SyncRegistrationRefused.into(),
         ErrorCode::ImportKeyFileInvalid.into(),
         ErrorCode::SeveralAccounts.into(),
+        ErrorCode::QrNotFound.into(),
+        ErrorCode::QrNotAccount.into(),
+        ErrorCode::QrMicrosoftOnly.into(),
+        ErrorCode::QrAccountUnsupported.into(),
+        ErrorCode::RevealExpired.into(),
         ErrorCode::FeatureUnavailable.into(),
         ErrorCode::ItemNotFound.into(),
         ErrorCode::ItemInvalid.into(),
@@ -939,6 +949,8 @@ fn secret_views_are_flagged_for_the_shell() {
     assert!(!parse(json!({"command": "items_list"})).shows_secret());
     assert!(!parse(json!({"command": "link_suggestions"})).shows_secret(), "ids and levels only");
     assert!(!parse(json!({"command": "item_copy", "id": id(20), "part": {"type": "password"}})).shows_secret(), "the clipboard, not the webview");
+    assert!(!parse(json!({"command": "entry_copy_uri", "id": id(1)})).shows_secret(), "the clipboard, not the webview");
+    assert!(!parse(json!({"command": "entry_copy_next", "id": id(1)})).shows_secret(), "the clipboard, not the webview");
     assert!(!parse(json!({"command": "sync_now"})).shows_secret());
     assert!(!parse(json!({"command": "app_state"})).shows_secret());
     for command in [json!({"command": "secret_view_closed"}), json!({"command": "export_close", "session": id(1)}), json!({"command": "vault_lock"})] {
@@ -1085,6 +1097,9 @@ async fn dispatch_answers_and_leaks_nothing() {
     assert_eq!(run(json!({"command": "browser_unpair", "id": id(42)})).await.unwrap_err().code, ErrorCode::BrowserNotPaired);
     let riskier = json!({"command": "browser_set_policy", "policy": {"fill_otp": true, "copy_otp": true, "auto_submit": true, "confirm_fill": false, "cross_origin_frames": "ask", "on_page_load": true}, "password": "correct horse battery"});
     ok(run(riskier).await, &mut answers);
+    // The next code goes to the clipboard as a code does, and nothing comes back.
+    ok(run(json!({"command": "entry_copy_next", "id": entry_id})).await, &mut answers);
+    assert!(clipboard.current().is_some_and(|c| c.len() == 6));
     // The clipboard holds a code again, for the check below.
     ok(run(json!({"command": "entry_copy", "id": entry_id})).await, &mut answers);
     let error = run(json!({"command": "vault_unlock", "password": "x"})).await;
@@ -1174,6 +1189,12 @@ async fn dispatch_answers_and_leaks_nothing() {
         }
     }
     assert!(clipboard.current().is_some_and(|c| c.len() == 6));
+    // An account's link goes to the clipboard only after the proof that shows its secret.
+    assert_eq!(run(json!({"command": "entry_copy_uri", "id": entry_id})).await.unwrap(), Value::Null, "within the reveal's time");
+    assert!(clipboard.current().is_some_and(|c| c.starts_with("otpauth://totp/") && c.contains(SECRET)));
+    ok(run(json!({"command": "vault_lock"})).await, &mut Vec::new());
+    ok(run(json!({"command": "vault_unlock", "password": "correct horse battery"})).await, &mut Vec::new());
+    assert_eq!(run(json!({"command": "entry_copy_uri", "id": entry_id})).await.unwrap_err().code, ErrorCode::RevealExpired);
     // The remaining commands, each through `dispatch` once. The sealed invitation goes to the
     // clipboard and nothing comes back.
     let sealed = invite["shared"]["text"].as_str().unwrap();

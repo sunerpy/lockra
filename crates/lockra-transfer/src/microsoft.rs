@@ -24,6 +24,31 @@ const TYPE_TOTP: i64 = 0;
 const TYPE_MICROSOFT: i64 = 1;
 const REQUIRED: [&str; 4] = ["name", "username", "oath_secret_key", "account_type"];
 
+/// The domains (and their subdomains) of Microsoft's sign-in and setup pages, worldwide and in
+/// China (operated by 21Vianet).
+const SETUP_DOMAINS: [&str; 6] = ["microsoft.com", "microsoftonline.com", "microsoftonline.cn", "azure.cn", "aka.ms", "live.com"];
+
+/// Whether `text`, a QR code's, is a setup code only Microsoft Authenticator reads rather than an
+/// account: a work or school account's registration (`phonefactor://`, `msauth://`, or an address
+/// of Microsoft's). It holds no secret; Microsoft's setup page shows a standard `otpauth://` code
+/// once the user chooses another authenticator app.
+pub fn authenticator_only(text: &str) -> bool {
+    let text = text.trim();
+    let Some((scheme, rest)) = text.split_once(':') else { return false };
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme == "phonefactor" || scheme == "msauth" {
+        return true;
+    }
+    if scheme != "https" && scheme != "http" {
+        return false;
+    }
+    let Some(rest) = rest.strip_prefix("//") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = host.split_once(':').map_or(host, |(host, _)| host).trim_end_matches('.').to_ascii_lowercase();
+    !host.is_empty() && SETUP_DOMAINS.iter().any(|domain| host == *domain || host.strip_suffix(domain).is_some_and(|sub| sub.ends_with('.')))
+}
+
 /// Why the database could not be read at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PhoneFactorError {
@@ -259,5 +284,38 @@ mod tests {
         assert_eq!(exportable(&OtpAuth { algorithm: Algorithm::Sha256, ..base.clone() }), Err(Incompatible::AlgorithmNotSha1));
         assert_eq!(exportable(&OtpAuth { kind: OtpKind::Totp { period: Period::new(60).unwrap() }, ..base.clone() }), Err(Incompatible::PeriodNot30));
         assert_eq!(exportable(&OtpAuth { kind: OtpKind::Hotp { counter: 0 }, ..base }), Err(Incompatible::HotpNotSupported));
+    }
+
+    #[test]
+    fn setup_codes_only_microsoft_authenticator_reads_are_told_apart() {
+        for text in [
+            "phonefactor://activate_account?code=123456789&url=https%3a%2f%2fmobileappcommunicator.auth.microsoft.com%2factivate",
+            "PhoneFactor://activate_account?code=1",
+            "msauth://register",
+            "https://mysignins.microsoft.com/register?x=1",
+            "https://login.microsoftonline.com/common/authenticator",
+            "HTTPS://AKA.MS/authapp",
+            "https://mysignins.azure.cn/",
+            "https://login.partner.microsoftonline.cn/x",
+            "https://account.live.com/proofs",
+            "https://user@microsoft.com:443/x",
+            "https://microsoft.com.",
+            "  https://aka.ms#x  ",
+        ] {
+            assert!(authenticator_only(text), "{text}");
+        }
+        for text in [
+            "otpauth://totp/Microsoft:me?secret=JBSWY3DPEHPK3PXP",
+            "https://example.com/register",
+            "https://notmicrosoft.com/",
+            "https://microsoft.com.evil.example/",
+            "https://evil.example/?u=https://aka.ms/x",
+            "ftp://microsoft.com/",
+            "https://",
+            "phonefactor",
+            "",
+        ] {
+            assert!(!authenticator_only(text), "{text}");
+        }
     }
 }

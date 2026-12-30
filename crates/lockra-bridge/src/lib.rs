@@ -113,6 +113,11 @@ pub enum UiCommand {
         /// Which.
         id: Uuid,
     },
+    /// Copy a TOTP account's next code (the time step after the current one).
+    EntryCopyNext {
+        /// Which.
+        id: Uuid,
+    },
     /// Show the secret, its URI and its QR code. Without a password the biometric check that
     /// unlocks this vault proves the user is there.
     EntryReveal {
@@ -124,6 +129,13 @@ pub enum UiCommand {
         /// The biometric prompt's words, without a password.
         #[serde(default)]
         reason: Option<String>,
+    },
+    /// Copy the `otpauth://` link of the account whose secret was just revealed (within
+    /// `REVEAL_WINDOW` of the proof): Rust writes the clipboard and clears it as a copied code;
+    /// nothing comes back.
+    EntryCopyUri {
+        /// Which.
+        id: Uuid,
     },
     /// Fold these groups of the code list ("" for the accounts in no group), unfold the others.
     ViewCollapseGroups {
@@ -472,7 +484,7 @@ pub enum UiCommand {
 
 /// Every [`UiCommand`] name, in declaration order; the TypeScript schema and the fixtures name
 /// exactly this set (checked by the contract test).
-pub const COMMANDS: [&str; 78] = [
+pub const COMMANDS: [&str; 80] = [
     "app_state",
     "vault_create",
     "vault_unlock",
@@ -492,7 +504,9 @@ pub const COMMANDS: [&str; 78] = [
     "entries_set_group",
     "entry_hotp_next",
     "entry_copy",
+    "entry_copy_next",
     "entry_reveal",
+    "entry_copy_uri",
     "view_collapse_groups",
     "view_order_entries",
     "view_order_groups",
@@ -559,7 +573,7 @@ pub const COMMANDS: [&str; 78] = [
 /// (its status, its path on the clipboard, the file manager showing it, the release's package in the
 /// browser), and the end of a quick
 /// search (the window goes back where it was).
-pub const SHELL_COMMANDS: [&str; 23] = [
+pub const SHELL_COMMANDS: [&str; 24] = [
     "lockra_dispatch",
     "codes_subscribe",
     "codes_unsubscribe",
@@ -571,6 +585,7 @@ pub const SHELL_COMMANDS: [&str; 23] = [
     "restore_pick",
     "export_otpauth_file",
     "export_items_file",
+    "entry_qr_save",
     "sync_key_save",
     "sync_pick_folder",
     "browser_enable",
@@ -587,7 +602,7 @@ pub const SHELL_COMMANDS: [&str; 23] = [
 
 /// The Tauri commands of the phone shell: the dispatcher, the code stream, and the actions that
 /// open the photo picker, the file picker or the camera first; what they read stays in Rust.
-pub const PHONE_COMMANDS: [&str; 13] = [
+pub const PHONE_COMMANDS: [&str; 14] = [
     "lockra_dispatch",
     "codes_subscribe",
     "codes_unsubscribe",
@@ -598,6 +613,7 @@ pub const PHONE_COMMANDS: [&str; 13] = [
     "restore_pick",
     "export_otpauth_file",
     "export_items_file",
+    "entry_qr_save",
     "sync_scan_join",
     "sync_key_save",
     "update_open_release",
@@ -649,7 +665,9 @@ pub async fn dispatch(core: &Core, command: UiCommand) -> Result<Value, CoreErro
         UiCommand::EntriesSetGroup { ids, group } => unit(core.set_entries_group(&ids, &group))?,
         UiCommand::EntryHotpNext { id } => unit(core.hotp_next(id))?,
         UiCommand::EntryCopy { id } => unit(core.copy_code(id))?,
+        UiCommand::EntryCopyNext { id } => unit(core.copy_next_code(id))?,
         UiCommand::EntryReveal { id, password, reason } => json!(core.reveal(id, password, reason).await?),
+        UiCommand::EntryCopyUri { id } => unit(core.copy_uri(id))?,
         UiCommand::ViewCollapseGroups { groups } => unit(core.collapse_groups(groups))?,
         UiCommand::ViewOrderEntries { ids } => unit(core.order_entries(ids))?,
         UiCommand::ViewOrderGroups { groups } => unit(core.order_groups(groups))?,

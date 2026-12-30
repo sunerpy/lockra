@@ -235,7 +235,7 @@ describe("requests", () => {
       new Set(["scan_qr", "scanned_code", "link_scanned"]),
     );
     const order: Record<string, string[]> = {
-      scan_qr: ["req", "op", "frame_url", "top_url", "frame_chain", "image"],
+      scan_qr: ["req", "op", "frame_url", "top_url", "frame_chain", "image", "reasons"],
       scanned_code: ["req", "op", "entry_id", "frame_url", "top_url", "frame_chain", "copy"],
       link_scanned: ["req", "op", "entry_id", "item_id", "frame_url", "top_url", "frame_chain"],
     };
@@ -369,7 +369,14 @@ describe("answers and pushes", () => {
   it("every refusal is known, and the policy's defaults are the app's", () => {
     expect(f.refusals).toEqual([...REFUSALS]);
     for (const refusal of f.refusals) expect(refusalSchema.parse(refusal)).toBe(refusal);
-    expect(REFUSALS.slice(-2)).toEqual(["no_account", "several_accounts"]);
+    // A scan's refusals, in the order they came: the reasons last (an older Lockra sends none).
+    expect(REFUSALS.slice(-5)).toEqual([
+      "no_account",
+      "several_accounts",
+      "not_account",
+      "microsoft_only",
+      "account_unsupported",
+    ]);
     expect(policySchema.parse(f.policy_default)).toEqual(f.policy_default);
     expect(policySchema.parse({})).toEqual(f.policy_default);
     // A frame rule of a later version is kept as it came; the extension then never fills such frames.
@@ -401,7 +408,12 @@ function scanRequests(): Record<string, object> {
     };
     const entry = String(example.entry_id);
     if (example.op === "scan_qr")
-      built[name] = request(req, { op: "scan_qr", ...page, image: String(example.image) });
+      built[name] = request(req, {
+        op: "scan_qr",
+        ...page,
+        image: String(example.image),
+        ...(example.reasons === true ? { reasons: true } : {}),
+      });
     else if (example.op === "scanned_code")
       built[name] = request(req, {
         op: "scanned_code",

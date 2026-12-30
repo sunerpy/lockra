@@ -124,6 +124,12 @@ and both hide after two minutes. While they are shown, Windows and macOS exclude
 the window from screenshots and screen recording. Linux has no such control: the reveal view says
 so, so mind screen sharing.
 
+<StatusTag status="building" /> In the next version, the view of an account's secret can also copy
+its otpauth link, which the clipboard treats as a copied code ([The clipboard](#the-clipboard)),
+and save its QR code as a PNG image once you agree that the image is not encrypted. Both work only
+while the secret is shown. Lockra writes the image where you choose; whoever can read the file can
+generate the account's codes.
+
 **Settings › Security › Hide codes** shows dots instead of codes until you point at an account.
 
 A login's password follows the login's protection level ([Logins](#logins)).

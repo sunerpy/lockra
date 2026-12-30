@@ -28,10 +28,20 @@ shows the logins that carry all of them. On the right, the sort menu orders the 
 order. In **All**, the logins of each group sit under the group's heading: click it to fold the
 group, or use **Collapse all** and **Expand all** in the ⋯ menu.
 
+<StatusTag status="building" /> In the next version, the header, the search field and the filters
+stay at the top of the page, and the list scrolls on its own below them; while a group's logins
+scroll past, its heading stays at the top of the list. The pane on the right is as tall as the list
+and scrolls on its own too. On a wide window, the list and the pane grow wider with it.
+
 Each row shows the login's title, a star when it is a favorite, a shield when it is set to
 **Verify first**, a **Code** badge when a code is linked to it, its user name and, on the right,
 its site. With a mouse, pointing at a row shows its buttons: copy the user name, copy the password,
 and ⋯.
+
+<StatusTag status="building" /> In the next version, **Row height**, beside the sort menu, switches
+the list between **Standard** and **Compact** rows. A compact row is one line: the title with its
+star, shield and badges, the user name after it and, when the list is wide enough, the site on the
+right, so more logins fit on the screen. Lockra remembers the choice on this computer.
 
 Click a row, or move with the arrow keys, to show the login in the pane on the right; Enter copies
 its password. The ⋯ button, a right-click or the context-menu key opens the row's menu: **Copy user
@@ -67,6 +77,13 @@ macOS keep the window out of screenshots and screen recordings.
 
 A login written by a newer version of Lockra shows **Read-only**: it can be shown and copied here,
 not changed.
+
+<StatusTag status="building" /> In the next version, while no login is selected the pane shows
+**Overview**: how many logins you have, how many of them have a code linked, how many are favorites
+and how many groups there are. When Lockra finds [link suggestions](#link-suggestions), it shows
+**N link suggestions** with **View**, which opens the same list as **Link suggestions (N)**.
+**Recently used** lists up to six of the logins you used last or, while you have used none,
+**Recently added** lists the ones added last; click one to select it.
 
 ### The command palette
 

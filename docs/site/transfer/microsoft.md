@@ -27,6 +27,9 @@ Lockra reads copies of the files and leaves the originals untouched.
 | Personal Microsoft account                                    | imported: 8 digits, 30 seconds                                                                                                     |
 | Work or school account                                        | not imported: Microsoft keeps no secret on the phone that another app could use; set up the account again in the new authenticator |
 
+To set up a work or school account in Lockra, choose **I want to use a different authenticator
+app** on Microsoft's setup page ([A QR code adds no account](/reference/faq#a-qr-code-adds-no-account)).
+
 Newer versions of Microsoft Authenticator may keep the secrets encrypted on the phone. Lockra then
 lists those accounts as unsupported, with the reason; set them up again at each service instead.
 

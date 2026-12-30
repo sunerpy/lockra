@@ -167,8 +167,15 @@ export const opSchema = z.discriminatedUnion("op", [
   /** The site's login whose code the user links in Lockra (the save prompt took a code). */
   z.object({ op: z.literal("link_code"), item_id: id, ...facts }),
   /** The tab's visible part as the browser captured it (a PNG or a JPEG in base64), the facts of
-   *  its page: Lockra adds the account of the QR code in it. */
-  z.object({ op: z.literal("scan_qr"), ...facts, image: z.string() }),
+   *  its page: Lockra adds the account of the QR code in it. `reasons`: the extension words why a
+   *  capture holds none (`not_account`, `microsoft_only`, `account_unsupported`); without it Lockra
+   *  answers `no_account` for each, as to an extension of 0.19 and before. */
+  z.object({
+    op: z.literal("scan_qr"),
+    ...facts,
+    image: z.string(),
+    reasons: z.boolean().optional(),
+  }),
   /** The code of the account a scan answered moments before on this site; `copy`: on the
    *  clipboard too. */
   z.object({ op: z.literal("scanned_code"), entry_id: id, ...facts, copy: z.boolean() }),
@@ -205,6 +212,12 @@ export const REFUSALS = [
   "no_account",
   /** It holds more than one: Lockra's import takes them. */
   "several_accounts",
+  /** Its QR code is not an authenticator account (to an extension that sends `reasons`). */
+  "not_account",
+  /** Its QR code is a setup code only Microsoft Authenticator reads. */
+  "microsoft_only",
+  /** Its account has parameters Lockra does not support. */
+  "account_unsupported",
 ] as const;
 export type Refusal = (typeof REFUSALS)[number];
 export const refusalSchema = z.enum(REFUSALS);

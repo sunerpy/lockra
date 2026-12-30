@@ -416,6 +416,7 @@ impl Core {
             return Err(Refusal::Invalid);
         }
         let image = scan_image(&request.image)?;
+        let reasons = request.reasons;
         drop(request);
         let site = site_of(&frame.frame);
         {
@@ -431,6 +432,9 @@ impl Core {
             .map_err(|_| Refusal::Invalid)?;
         let (origin, auth) = one_account(&texts).map_err(|error| match error.code {
             ErrorCode::SeveralAccounts => Refusal::SeveralAccounts,
+            ErrorCode::QrNotAccount if reasons => Refusal::NotAccount,
+            ErrorCode::QrMicrosoftOnly if reasons => Refusal::MicrosoftOnly,
+            ErrorCode::QrAccountUnsupported if reasons => Refusal::AccountUnsupported,
             _ => Refusal::NoAccount,
         })?;
         drop(texts);

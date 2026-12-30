@@ -289,6 +289,14 @@
       "op": "scan_qr",
       "frame_url": "https://www.example.com/settings/2fa",
       "top_url": "https://www.example.com/settings/2fa",
+      "image": "iVBORw0KGgo=",
+      "reasons": true
+    },
+    "scan_qr_older": {
+      "req": 20,
+      "op": "scan_qr",
+      "frame_url": "https://www.example.com/settings/2fa",
+      "top_url": "https://www.example.com/settings/2fa",
       "image": "iVBORw0KGgo="
     },
     "scanned_code": {
@@ -587,7 +595,10 @@
     "rate_limited",
     "not_found",
     "no_account",
-    "several_accounts"
+    "several_accounts",
+    "not_account",
+    "microsoft_only",
+    "account_unsupported"
   ],
   "policy_default": {
     "fill_otp": true,

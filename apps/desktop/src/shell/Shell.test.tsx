@@ -1,3 +1,4 @@
+import { MockBackend, sampleEntries, sampleItems } from "@lockra/shared/mock";
 import { act, screen, within } from "@testing-library/react";
 import { ready, renderApp } from "../test/render";
 
@@ -60,6 +61,46 @@ describe("Shell", () => {
     expect(shell.style.gridTemplateRows).toBe("minmax(0, 1fr)");
     expect(shell).toHaveClass("h-full", "overflow-hidden");
     expect(screen.getByTestId("page-body")).toHaveClass("min-h-0", "overflow-y-auto");
+  });
+
+  it("bounds 密码 to the window, its list and details scrolling; the other pages keep the body's scroll", async () => {
+    const entries = sampleEntries();
+    const { user } = renderApp({
+      backend: new MockBackend({
+        entries,
+        passwords: true,
+        items: sampleItems(entries),
+        settings: { locale: "zh-cn" },
+      }),
+    });
+    await ready();
+    const body = () => screen.getByTestId("page-body");
+    const column = () => body().firstElementChild;
+    const nav = within(screen.getByRole("navigation", { name: "主导航" }));
+    const scrolling = () => {
+      expect(body()).toHaveClass("min-h-0", "overflow-y-auto");
+      expect(body()).not.toHaveClass("overflow-hidden");
+      expect(column()).toHaveClass("max-w-[1040px]", "pb-8");
+      expect(column()).not.toHaveClass("h-full");
+    };
+    scrolling();
+    await user.click(nav.getByRole("button", { name: /^密码/ }));
+    expect(await screen.findByTestId("page-passwords")).toBeInTheDocument();
+    // The body keeps its scroll: a menu or rows of filters taller than the window stay reachable.
+    expect(body()).toHaveClass("min-h-0", "overflow-y-auto");
+    expect(body()).not.toHaveClass("overflow-hidden");
+    expect(column()).toHaveClass("flex", "h-full", "min-h-0", "max-w-[1600px]", "flex-col", "pb-6");
+    // The list and the details keep a floor, so many filters push the page down instead of
+    // squeezing the list away.
+    expect(screen.getByTestId("passwords-split")).toHaveClass("min-h-[320px]");
+    expect(column()).not.toHaveClass("max-w-[1040px]");
+    // 生成器, a page of 密码, scrolls as the others do.
+    await user.click(screen.getByTestId("passwords-generator"));
+    expect(await screen.findByTestId("page-generator")).toBeInTheDocument();
+    scrolling();
+    await user.click(nav.getByRole("button", { name: /^导入/ }));
+    expect(await screen.findByTestId("page-import")).toBeInTheDocument();
+    scrolling();
   });
 
   it("reads out the vault state, the auto-lock and the sync on the sidebar's status card", async () => {

@@ -1,4 +1,5 @@
-//! QR codes: SVG out (export screens), text in (screenshots and photos of export screens).
+//! QR codes: SVG out (export screens) and PNG out (an account's code saved to share it), text in
+//! (screenshots and photos of export screens).
 
 use std::collections::HashSet;
 use std::io::Cursor;
@@ -34,6 +35,32 @@ pub fn svg(data: &str) -> Result<Zeroizing<String>, QrError> {
     Ok(Zeroizing::new(
         code.render::<svg::Color<'_>>().min_dimensions(320, 320).quiet_zone(true).dark_color(svg::Color("#000000")).light_color(svg::Color("#ffffff")).build(),
     ))
+}
+
+/// The smallest side of a PNG code, in pixels: big enough for a phone to scan off a screen.
+const PNG_MIN_SIDE: u32 = 512;
+
+/// `data` as a PNG QR code at level M, as [`svg`] draws it: black modules on white with the
+/// four-module quiet zone, whole pixels per module and at least [`PNG_MIN_SIDE`] a side.
+pub fn png(data: &str) -> Result<Zeroizing<Vec<u8>>, QrError> {
+    let code = QrCode::with_error_correction_level(data.as_bytes(), EcLevel::M).map_err(|_| QrError::TooLarge)?;
+    let width = u32::try_from(code.width()).map_err(|_| QrError::TooLarge)?;
+    let modules = width + 8;
+    let scale = PNG_MIN_SIDE.div_ceil(modules).max(1);
+    let colors = code.to_colors();
+    let image = image::GrayImage::from_fn(modules * scale, modules * scale, |x, y| {
+        let (mx, my) = ((x / scale).checked_sub(4), (y / scale).checked_sub(4));
+        let dark = match (mx, my) {
+            (Some(mx), Some(my)) if mx < width && my < width => colors[(my * width + mx) as usize] == qrcode::Color::Dark,
+            _ => false,
+        };
+        image::Luma([if dark { 0 } else { 255 }])
+    });
+    let mut out = Cursor::new(Vec::new());
+    let written = image::DynamicImage::ImageLuma8(image).write_to(&mut out, image::ImageFormat::Png);
+    let bytes = Zeroizing::new(out.into_inner());
+    written.map_err(|_| QrError::TooLarge)?;
+    Ok(bytes)
 }
 
 /// The text of every QR code in a PNG, JPEG or WebP image, in the order they were found. An
@@ -223,5 +250,17 @@ pub(crate) mod tests {
         // Never more than the usual limit, whatever is asked.
         let over = GrayImage::from_pixel(MAX_SIDE + 1, 1, Luma([255]));
         assert_eq!(decode_image_within(&png(&over), u32::MAX).unwrap_err(), ImageError::Unreadable);
+    }
+
+    #[test]
+    fn a_png_reads_back_and_is_large_enough_to_scan() {
+        let data = "otpauth://totp/Share:me?secret=JBSWY3DPEHPK3PXP&issuer=Share";
+        let bytes = super::png(data).unwrap();
+        let image = image::load_from_memory(&bytes).unwrap();
+        assert!(image.width() >= 512 && image.width() == image.height(), "{}", image.width());
+        assert_eq!(decode_image(&bytes).unwrap().iter().map(|t| t.as_str()).collect::<Vec<_>>(), [data]);
+        // Black modules on white, nothing in between.
+        assert!(image.to_luma8().pixels().all(|p| p.0[0] == 0 || p.0[0] == 255));
+        assert_eq!(super::png(&"x".repeat(4000)).unwrap_err(), QrError::TooLarge);
     }
 }

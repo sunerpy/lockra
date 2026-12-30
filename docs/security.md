@@ -136,7 +136,14 @@ All of it is security-framework's safe calls: the workspace keeps forbidding uns
   back without proof: it protects nothing yet. Copying a login's part (`item_copy`) answers
   nothing: Rust writes the clipboard, with the hints and the clearing a code gets, and a secret
   of a `confirm` login asks for the proof first; the user name, the email and the linked code do
-  not.
+  not. Copying an account's otpauth link (`entry_copy_uri`) answers nothing either: Rust writes
+  the clipboard with a code's hints and clearing, and only for the account whose secret the user
+  proved to be there for (`entry_reveal`) in the last two minutes (`REVEAL_WINDOW`, the reveal
+  view's own time; `reveal_expired` otherwise, and locking forgets it). Saving that account's QR
+  code (`entry_qr_save`, a shell command) asks for the same recent reveal and for the user's
+  acknowledgement that the image is plain (`export_acknowledge_needed`), both before the save
+  dialog opens; the core makes the PNG in Rust and writes it where the user chose, readable by its
+  owner only on the desktop, and the webview hears the file's name only.
   Setting up a space (`sync_create`) answers nothing. Saving the sync
   key to a file (`sync_key_save`, the same proof) answers no secret: the core puts the key in the
   interface's words in Rust and writes the file where the user chose, readable by its owner only
@@ -154,9 +161,10 @@ All of it is security-framework's safe calls: the workspace keeps forbidding uns
   locks. Revealed secrets and export codes hide themselves after two minutes; the core drops an
   idle export session after the same time.
 - QR codes are SVG rendered by the core and shown through an `<img>` data URL: nothing in them can
-  run. The CSP allows only the app's own assets, inline styles, `data:` fonts and images, and IPC;
+  run. An account's QR code saved to share it is a PNG the core writes to the file the user chose;
+  it never reaches the webview. The CSP allows only the app's own assets, inline styles, `data:` fonts and images, and IPC;
   fonts ship with the app.
-- Copied codes are written with the platforms' "do not keep" hints (Windows: no clipboard history,
+- Copied codes (and an account's copied otpauth link) are written with the platforms' "do not keep" hints (Windows: no clipboard history,
   monitoring or cloud sync; Linux and macOS: no history) and cleared after the configured time,
   **only if the clipboard still holds that code**.
 - The vault locks after the configured idle time and on demand (Ctrl+L); locking drops the
@@ -172,7 +180,7 @@ All of it is security-framework's safe calls: the workspace keeps forbidding uns
   nothing by itself.
 - The Android app (`apps/mobile`, from 0.7.0) keeps these rules with the phone's
   means: its window is always `FLAG_SECURE` (no screenshots or screen recording, a blank card among
-  the recent apps); a copied code goes on marked `EXTRA_IS_SENSITIVE` (the paste preview and the
+  the recent apps); a copied code (or otpauth link) goes on marked `EXTRA_IS_SENSITIVE` (the paste preview and the
   keyboards' clipboard history leave it out) and comes off after the configured time only while the
   clipboard still holds it; the vault locks as soon as the app leaves the screen, from the
   activity's own pause (and the webview's page event besides). **Unlock with
@@ -190,7 +198,9 @@ All of it is security-framework's safe calls: the workspace keeps forbidding uns
   the import preview in Rust and never to the webview; an invitation it reads (the storage's
   credentials and the space's keys) goes the same way into joining its space. A backup leaves
   encrypted, written where the user picks, and a plain otpauth list only after the master password
-  and the user's acknowledgement that it is plaintext.
+  and the user's acknowledgement that it is plaintext; one account's QR code leaves as a PNG only
+  within two minutes of the proof that shows its secret, after the same acknowledgement, and its
+  otpauth link reaches the clipboard on that proof, marked sensitive and cleared like a code.
   Leaving the app from the camera's page locks the vault at once; the system photo picker runs in
   another app that Lockra cannot watch, so the vault stays unlocked behind it until the auto-lock
   time.

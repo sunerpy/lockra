@@ -5,6 +5,7 @@ use zeroize::Zeroizing;
 
 use crate::google::{self, Batch};
 use crate::item::{Item, RejectReason};
+use crate::microsoft;
 
 /// What one line of text held.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,10 +40,12 @@ fn read_line(line: &str, number: u32) -> Line {
             Err(_) => Line::Uri(Item::Rejected { label: String::new(), line: Some(number), reason: RejectReason::InvalidSecret }),
         };
     }
-    match uri::parse(line) {
-        Ok(auth) => Line::Uri(Item::Account(auth)),
-        Err(error) => Line::Uri(Item::Rejected { label: String::new(), line: Some(number), reason: RejectReason::from(&error) }),
-    }
+    let reason = match uri::parse(line) {
+        Ok(auth) => return Line::Uri(Item::Account(auth)),
+        Err(lockra_otp::UriError::NotOtpauth) if microsoft::authenticator_only(line) => RejectReason::MicrosoftAuthenticatorOnly,
+        Err(error) => RejectReason::from(&error),
+    };
+    Line::Uri(Item::Rejected { label: String::new(), line: Some(number), reason })
 }
 
 /// The accounts as a list file: one URI per line, after a comment saying what the file is.
@@ -103,5 +106,18 @@ mod tests {
         let back: Vec<OtpAuth> = read(&text).into_iter().map(|l| if let Line::Uri(Item::Account(x)) = l { x } else { panic!() }).collect();
         assert_eq!(back, [a, b]);
         let _ = Period::THIRTY;
+    }
+
+    #[test]
+    fn a_setup_code_only_microsoft_authenticator_reads_says_so() {
+        let lines = read("https://mysignins.microsoft.com/register?code=1\nphonefactor://activate_account?code=1\nhttps://example.com/\n");
+        let reasons: Vec<_> = lines
+            .iter()
+            .map(|line| match line {
+                Line::Uri(Item::Rejected { reason, .. }) => *reason,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(reasons, [RejectReason::MicrosoftAuthenticatorOnly, RejectReason::MicrosoftAuthenticatorOnly, RejectReason::NotOtpauth]);
     }
 }

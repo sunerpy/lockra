@@ -35,6 +35,7 @@ mod items;
 mod links;
 mod logins;
 mod quick_access;
+mod share;
 mod sync;
 mod tray;
 mod update;
@@ -470,6 +471,43 @@ async fn the_hotp_counter_is_saved_before_the_new_code_shows() {
     assert_eq!(restarted.state().entries.iter().find(|e| e.id == id).unwrap().kind, OtpKind::Hotp { counter: 1 });
     assert_eq!(code_err(h.core.hotp_next(totp_id)), ErrorCode::InvalidParameters);
     assert_eq!(hotp(b"12345678901234567890", 1, Algorithm::Sha1, Digits::SIX), "287082");
+}
+
+/// The code after the current one, for a sign-in that will only finish once the current code has
+/// run out: the app writes it as it writes a code, and clears it the same way.
+#[tokio::test(start_paused = true)]
+async fn the_next_code_of_a_timed_account_is_copied_and_cleared() {
+    let mut h = Harness::unlocked().await;
+    let id = h.core.add_uri(&otpauth("GitHub", "octocat", SECRET)).unwrap();
+    let sixty = h.core.add_uri("otpauth://totp/Slow:me?secret=MZXW6YTBOI&period=60").unwrap();
+    let counter = h.core.add_uri("otpauth://hotp/Bank:me?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0").unwrap();
+    h.notices();
+    h.core.copy_next_code(id).unwrap();
+    let secret = lockra_otp::base32::decode(SECRET).unwrap();
+    let now = T0;
+    let next_step = (now / 30_000 + 1) * 30_000;
+    assert_eq!(h.clipboard.current(), Some(totp(&secret, next_step, Period::THIRTY, Algorithm::Sha1, Digits::SIX)));
+    assert_ne!(h.clipboard.current(), Some(totp(&secret, now, Period::THIRTY, Algorithm::Sha1, Digits::SIX)), "not the current code");
+    assert_eq!(h.clipboard.secret_writes.load(Ordering::SeqCst), 1, "with the platforms' do-not-keep hints");
+    assert!(h.notices().contains(&Notice::NextCopied { entry_id: id, clear_after_s: Some(30) }));
+    assert!(h.core.state().entries.iter().find(|e| e.id == id).unwrap().last_used_at_ms.is_some());
+    advance(Duration::from_secs(30)).await;
+    assert_eq!(h.clipboard.current(), None);
+    assert!(h.notices().contains(&Notice::ClipboardCleared));
+    // Its own period: the next minute's code of a 60-second account.
+    h.core.copy_next_code(sixty).unwrap();
+    let slow = lockra_otp::base32::decode("MZXW6YTBOI").unwrap();
+    let later = T0 + 30_000;
+    let next_minute = (later / 60_000 + 1) * 60_000;
+    assert_eq!(h.clipboard.current(), Some(totp(&slow, next_minute, Period::new(60).unwrap(), Algorithm::Sha1, Digits::SIX)));
+    // A counter's next code is not foretold: it is the one after the next press.
+    assert_eq!(code_err(h.core.copy_next_code(counter)), ErrorCode::InvalidParameters);
+    assert_eq!(code_err(h.core.copy_next_code(Uuid::new_v4())), ErrorCode::EntryNotFound);
+    h.clipboard.fail.store(true, Ordering::SeqCst);
+    assert_eq!(code_err(h.core.copy_next_code(id)), ErrorCode::ClipboardFailed);
+    h.clipboard.fail.store(false, Ordering::SeqCst);
+    h.core.lock_vault();
+    assert_eq!(code_err(h.core.copy_next_code(id)), ErrorCode::Locked);
 }
 
 #[tokio::test(start_paused = true)]

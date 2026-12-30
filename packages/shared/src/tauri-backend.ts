@@ -278,6 +278,10 @@ export class TauriBackend implements Backend {
     );
   }
 
+  async saveEntryQr(id: string, acknowledged: boolean): Promise<string | null> {
+    return fileNameSchema.parse(await this.call("entry_qr_save", { id, acknowledged }));
+  }
+
   async exportItemsFile(args: ExportItemsFile): Promise<string | null> {
     return fileNameSchema.parse(
       await this.call("export_items_file", {

@@ -59,6 +59,12 @@ off, in **Settings › Security**.
 On Windows the copied code is kept out of the clipboard history and cloud clipboard; on Linux and
 macOS it is marked to stay out of clipboard history where the clipboard manager supports it.
 
+<StatusTag status="building" /> In the next version, a time-based account's row menu (the right
+click or ⋯; on the phone, a long press or ⋯) also offers **Copy next code**: the code that comes
+after the current one, for a sign-in you will only finish once the current code has run out. It is
+copied and cleared the same way. Counter-based (HOTP) accounts do not offer it: their next code
+appears only when you ask for it.
+
 ## Finding an account
 
 Type in the search field at the top of the page, or press `/` or `Ctrl F` to go to it. The list keeps the accounts whose
@@ -212,3 +218,19 @@ The ⋯ button at the end of a row offers:
   phone with fingerprint unlock on, the fingerprint (see [Security](/security/#secrets-on-screen)).
 - **Delete…**: remove the account. Turn off two-factor sign-in at the service first, or move it to
   another authenticator, or you may lose access to it.
+
+## Sharing an account with another app
+
+<StatusTag status="building" /> In the next version, **Show secret…** becomes **Show secret and QR
+code…**, and its view can hand the account to another authenticator app, on this device or on
+someone else's:
+
+- **Copy otpauth link**: Lockra puts the account's link on the clipboard and clears it after the
+  time set in **Settings › Security › Clear clipboard**, as it does a copied code.
+- **Save QR code image…**: once you agree that the image is not encrypted (the switch under the
+  buttons), Lockra saves the QR code as a PNG image where you choose. Scan it with the other app.
+
+Both work while the secret is shown, that is for two minutes after you verified. Anyone who gets
+the link or the image can generate the account's codes: give it only to whoever should have the
+account, and delete the image once it has been scanned. To move many accounts at once, use
+[Exporting a list](/transfer/other-apps#exporting-a-list).

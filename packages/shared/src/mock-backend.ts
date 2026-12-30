@@ -10,6 +10,7 @@ import {
   type FrameListener,
   type ImportPickKind,
   LockraError,
+  isLockraError,
   type SaveSyncKey,
   type ScanJoin,
   type ScanTexts,
@@ -82,6 +83,7 @@ import {
   type UiCommand,
   type UiState,
 } from "./schema";
+import { REVEAL_SECONDS } from "./entries";
 import { CONFIRM_TTL_MS, PAIR_TTL_MS, defaultBrowserPolicy, riskierPolicy } from "./browser";
 import { MIN_PASSWORD } from "./password";
 import { isSealedInvite } from "./storage-form";
@@ -208,6 +210,34 @@ export interface MockRelease {
   date: string | null;
   /** The package size, for the download progress. */
   size: number;
+}
+
+/** The domains of Microsoft's sign-in and setup pages, and their subdomains (lockra-transfer's
+ *  `microsoft::authenticator_only`). */
+const MICROSOFT_SETUP_DOMAINS = [
+  "microsoft.com",
+  "microsoftonline.com",
+  "microsoftonline.cn",
+  "azure.cn",
+  "aka.ms",
+  "live.com",
+];
+
+/** A setup code only Microsoft Authenticator reads: `phonefactor:`, `msauth:`, or an address of
+ *  Microsoft's, as the core tells it. */
+function microsoftAuthenticatorOnly(text: string): boolean {
+  const trimmed = text.trim();
+  const colon = trimmed.indexOf(":");
+  if (colon < 0) return false;
+  const scheme = trimmed.slice(0, colon).toLowerCase();
+  if (scheme === "phonefactor" || scheme === "msauth") return true;
+  if (scheme !== "https" && scheme !== "http") return false;
+  const rest = trimmed.slice(colon + 1);
+  if (!rest.startsWith("//")) return false;
+  const authority = rest.slice(2).split(/[/?#]/)[0] ?? "";
+  const host =
+    (authority.split("@").pop() ?? "").split(":")[0]?.replace(/\.+$/, "").toLowerCase() ?? "";
+  return host !== "" && MICROSOFT_SETUP_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
 export const MOCK_PASSWORD = "correct horse battery";
@@ -1092,6 +1122,8 @@ export class MockBackend implements Backend {
   private lockedEntries: EntryView[] = [];
   private password: string;
   private secrets = new Map<string, string>();
+  /** The account last revealed and when (`entry_reveal`): its link and QR code, for a while. */
+  private revealed: { id: string; at: number } | null = null;
   private readonly listeners = new Set<EventListener>();
   private readonly frameListeners = new Set<FrameListener>();
   private frameTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1330,15 +1362,26 @@ export class MockBackend implements Backend {
   }
 
   /** The one account `text` holds (its `otpauth` links), added at once; several are
-   *  `several_accounts` (the core's `add_one`). */
+   *  `several_accounts`, none says why (the core's `add_one`): a setup code only Microsoft
+   *  Authenticator reads, an otpauth link that does not parse, no QR code (empty text), or text
+   *  that is no account. */
   private addOne(text: string): string {
-    const links = text
+    const lines = text
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line.toLowerCase().startsWith("otpauth://"));
-    if (links.length > 1) throw new LockraError("several_accounts");
-    const parsed = links[0] === undefined ? undefined : parseOtpauth(links[0]);
-    if (!parsed) throw new LockraError("import_empty");
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    const accounts = lines
+      .filter((line) => line.toLowerCase().startsWith("otpauth://"))
+      .map(parseOtpauth)
+      .filter((parsed) => parsed !== null && parsed !== undefined);
+    if (accounts.length > 1) throw new LockraError("several_accounts");
+    const parsed = accounts[0];
+    if (!parsed) {
+      if (lines.some(microsoftAuthenticatorOnly)) throw new LockraError("qr_microsoft_only");
+      if (lines.some((line) => line.toLowerCase().startsWith("otpauth")))
+        throw new LockraError("qr_account_unsupported");
+      throw new LockraError(text.trim() === "" ? "qr_not_found" : "qr_not_account");
+    }
     return this.addEntry(
       parsed.issuer,
       parsed.account,
@@ -1420,6 +1463,26 @@ export class MockBackend implements Backend {
     if (!entryIds.some((id) => this.state.entries.some((e) => e.id === id)))
       throw new LockraError("export_nothing");
     return "lockra-export.txt";
+  }
+
+  async saveEntryQr(id: string, acknowledged: boolean): Promise<string | null> {
+    this.requireUnlocked();
+    if (!acknowledged) throw new LockraError("export_acknowledge_needed");
+    const entry = this.revealedEntry(id);
+    if (this.cancelNextSave) {
+      this.cancelNextSave = false;
+      return null;
+    }
+    const base = (entry.issuer || entry.account).replace(/[^\p{L}\p{N}_.-]+/gu, "") || "account";
+    return `${base}-qr.png`;
+  }
+
+  /** The account whose secret was revealed within `REVEAL_SECONDS`, as the core keeps it. */
+  private revealedEntry(id: string): EntryView {
+    const at = this.revealed?.id === id ? this.revealed.at : undefined;
+    if (at === undefined || this.now() >= at + REVEAL_SECONDS * 1000)
+      throw new LockraError("reveal_expired");
+    return this.entry(id);
   }
 
   /** The exports of logins made, for tests: which logins and the format (no file, as in Rust). */
@@ -1747,10 +1810,25 @@ export class MockBackend implements Backend {
         });
         return null;
       }
+      case "entry_copy_next": {
+        const entry = this.entry(command.id);
+        // A counter's next code is the one after the next press, not foretold.
+        if (entry.kind.type !== "totp") throw new LockraError("invalid_parameters");
+        entry.last_used_at_ms = this.now();
+        const clear = this.state.settings.clipboard_clear_seconds;
+        this.changed();
+        this.notice({
+          type: "next_copied",
+          entry_id: entry.id,
+          clear_after_s: clear > 0 ? clear : null,
+        });
+        return null;
+      }
       case "entry_reveal": {
         const entry = this.entry(command.id);
         this.confirmPresence(command.password, command.reason);
         const secret = this.secrets.get(entry.id) ?? "";
+        this.revealed = { id: entry.id, at: this.now() };
         const revealed: Revealed = {
           entry_id: entry.id,
           secret: secret.match(/.{1,4}/g)?.join(" ") ?? secret,
@@ -1758,6 +1836,17 @@ export class MockBackend implements Backend {
           svg: placeholderSvg(entry.id),
         };
         return revealed;
+      }
+      case "entry_copy_uri": {
+        this.requireUnlocked();
+        const entry = this.revealedEntry(command.id);
+        const clear = this.state.settings.clipboard_clear_seconds;
+        this.notice({
+          type: "uri_copied",
+          entry_id: entry.id,
+          clear_after_s: clear > 0 ? clear : null,
+        });
+        return null;
       }
       case "view_collapse_groups": {
         this.requireUnlocked();
@@ -1814,11 +1903,19 @@ export class MockBackend implements Backend {
         if (!this.clipboard?.toLowerCase().includes("otpauth"))
           throw new LockraError("clipboard_empty");
         return this.importText(this.clipboard, { type: "clipboard" });
-      case "entry_add_clipboard":
+      case "entry_add_clipboard": {
         this.requireUnlocked();
-        if (!this.clipboard?.toLowerCase().includes("otpauth"))
-          throw new LockraError("clipboard_empty");
-        return { id: this.addOne(this.clipboard) };
+        const text = this.clipboard;
+        if (!text?.toLowerCase().includes("otpauth")) throw new LockraError("clipboard_empty");
+        // Text that only names otpauth is no account: the clipboard holds nothing to add.
+        try {
+          return { id: this.addOne(text) };
+        } catch (error) {
+          if (isLockraError(error) && error.code === "qr_not_account")
+            throw new LockraError("clipboard_empty");
+          throw error;
+        }
+      }
       case "import_backup_password":
         this.requireUnlocked();
         if (this.awaiting === null) throw new LockraError("no_import");
@@ -2534,6 +2631,7 @@ export class MockBackend implements Backend {
   private lock(): void {
     if (this.state.phase !== "unlocked") return;
     this.generated = null;
+    this.revealed = null;
     this.browser.pairing = [];
     this.browser.confirms = [];
     this.browser.activity = [];
@@ -2658,7 +2756,12 @@ export class MockBackend implements Backend {
             algorithm: null,
             digits: null,
             line: index + 1,
-            status: { type: "unsupported", reason: "not_otpauth" },
+            status: {
+              type: "unsupported",
+              reason: microsoftAuthenticatorOnly(line)
+                ? "microsoft_authenticator_only"
+                : "not_otpauth",
+            },
             default_action: "skip",
             login: null,
           },

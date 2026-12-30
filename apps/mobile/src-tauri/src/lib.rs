@@ -32,7 +32,7 @@ use tauri::{AppHandle, Emitter as _, Manager as _, Runtime, State};
 use zeroize::Zeroizing;
 
 /// The shell's Tauri commands, in registration order (lockra-bridge `PHONE_COMMANDS`).
-pub const COMMANDS: [&str; 13] = [
+pub const COMMANDS: [&str; 14] = [
     "lockra_dispatch",
     "codes_subscribe",
     "codes_unsubscribe",
@@ -43,6 +43,7 @@ pub const COMMANDS: [&str; 13] = [
     "restore_pick",
     "export_otpauth_file",
     "export_items_file",
+    "entry_qr_save",
     "sync_scan_join",
     "sync_key_save",
     "update_open_release",
@@ -193,6 +194,19 @@ async fn export_otpauth_file<R: Runtime>(
     files::listed(saved)
 }
 
+/// Save the QR code of the account whose secret was just shown as a PNG where the user picks, once
+/// the user agreed the image is not encrypted: the core checks both and makes the image before the
+/// picker opens; the webview hears the file's name only. `None` when the picker was left.
+#[tauri::command]
+async fn entry_qr_save<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>, id: uuid::Uuid, acknowledged: bool) -> Result<Option<String>, CoreError> {
+    let image = core.entry_qr_image(id, acknowledged).await?;
+    let picker = files::Files::new(app);
+    let saved = tauri::async_runtime::spawn_blocking(move || picker.save(image.name(), image.mime(), image.bytes()))
+        .await
+        .map_err(|_| CoreError::from(ErrorCode::Internal))?;
+    files::listed(saved)
+}
+
 /// Save the logins `ids` as a KeePass database or Bitwarden's plain CSV where the user picks: the
 /// core checks the user is there (the master password, or without it the fingerprint asked with
 /// `reason`) and what was chosen, and makes the file, before the picker opens; the webview hears
@@ -313,6 +327,7 @@ pub fn build_app<R: Runtime>(builder: tauri::Builder<R>, options: ShellOptions) 
             restore_pick,
             export_otpauth_file,
             export_items_file,
+            entry_qr_save,
             sync_scan_join,
             sync_key_save,
             update_open_release

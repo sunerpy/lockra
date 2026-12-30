@@ -1,10 +1,22 @@
 // An account's secret and QR code, once the user proved to be here: the fingerprint that unlocks
 // this vault (asked by itself where it is the default unlock), or the master password. They hide
-// after REVEAL_SECONDS like any secret (app/secret-page.ts).
+// after REVEAL_SECONDS like any secret (app/secret-page.ts). To share the account with another
+// app, Rust copies its link or saves its QR code as a PNG where the user picks.
 import { type EntryView, type Revealed, entryLabel, errorText } from "@lockra/shared";
-import { Banner, Button, PasswordField, QrView, useBackend, useSubmit, useT } from "@lockra/ui";
+import {
+  Banner,
+  Button,
+  PasswordField,
+  QrView,
+  Toggle,
+  useBackend,
+  useSubmit,
+  useT,
+  useToaster,
+} from "@lockra/ui";
 import { type SubmitEvent, useState } from "react";
 import { useNav } from "../app/nav";
+import { overPhoneScreen } from "../app/phone-screen";
 import { shown, useAutoFingerprint } from "../app/presence";
 import { useSecretAnswer, useSecretPage } from "../app/secret-page";
 import { Page } from "../components/Page";
@@ -101,6 +113,7 @@ export function Reveal({ entry }: { entry: EntryView }) {
           <div className="text-[12px] text-fg-muted">{t("entry.revealUri")}</div>
           <div className="mono text-[12px] break-all text-fg-muted select-all">{answer.uri}</div>
         </div>
+        <ShareRevealed id={entry.id} />
         <p className="text-[13px] text-fg-subtle" data-testid="reveal-countdown">
           {t("export.hideIn", { s: left })}
         </p>
@@ -109,5 +122,52 @@ export function Reveal({ entry }: { entry: EntryView }) {
         </Button>
       </div>
     </Page>
+  );
+}
+
+/** The shown account to another authenticator app: its link to the clipboard, or its QR code to a
+ *  PNG where the user picks once they agreed the image is not encrypted; Rust does both. The
+ *  save's outcome is a toast: the page may hide itself while the picker is open. */
+function ShareRevealed({ id }: { id: string }) {
+  const t = useT();
+  const { backend } = useBackend();
+  const toaster = useToaster();
+  const copying = useSubmit();
+  const [agreed, setAgreed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const copy = () => void copying.run(() => backend.dispatch({ command: "entry_copy_uri", id }));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const name = await overPhoneScreen(() => backend.saveEntryQr(id, agreed));
+      if (name !== null) toaster.info(t("export.file.saved", { name }));
+    } catch (error) {
+      toaster.error(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3" data-testid="reveal-share">
+      <p className="text-[13px] text-fg-muted">{t("entry.revealShare")}</p>
+      <Button variant="outline" size="lg" icon="copy" onClick={copy}>
+        {t("entry.revealCopyUri")}
+      </Button>
+      <Button
+        variant="outline"
+        size="lg"
+        icon="download"
+        disabled={!agreed}
+        loading={saving}
+        onClick={() => void save()}>
+        {t("entry.revealSaveQr")}
+      </Button>
+      <Toggle checked={agreed} onChange={setAgreed} label={t("entry.revealSaveAck")} />
+      {copying.error !== undefined && (
+        <p role="alert" className="text-[13px] text-danger">
+          {errorText(t, copying.error)}
+        </p>
+      )}
+    </div>
   );
 }

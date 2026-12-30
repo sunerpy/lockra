@@ -157,8 +157,8 @@ describe("EntryDialogs", () => {
   it("reveals the secret behind the master password and ends the secret view on close", async () => {
     const { user, backend } = renderApp();
     await ready();
-    await openFromMenu(user, "显示密钥…");
-    const prompt = within(screen.getByRole("dialog", { name: "显示密钥" }));
+    await openFromMenu(user, "显示密钥和二维码…");
+    const prompt = within(screen.getByRole("dialog", { name: "显示密钥和二维码" }));
     expect(
       prompt.getByText("输入主密码以显示「GitHub: octocat」的密钥和二维码。"),
     ).toBeInTheDocument();
@@ -174,6 +174,29 @@ describe("EntryDialogs", () => {
     await user.click(shown.getByRole("button", { name: "完成" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(backend.calls.at(-1)).toEqual({ command: "secret_view_closed" });
+  });
+
+  it("copies the revealed link and saves the QR code once the risk is agreed to", async () => {
+    const { user, backend } = renderApp();
+    await ready();
+    await openFromMenu(user, "显示密钥和二维码…");
+    const prompt = within(screen.getByRole("dialog", { name: "显示密钥和二维码" }));
+    await user.type(prompt.getByLabelText("主密码"), `${MOCK_PASSWORD}{Enter}`);
+    const shown = within(await screen.findByRole("dialog", { name: "GitHub: octocat" }));
+    const id = screen.getAllByTestId("entry-row")[0]?.dataset.entry ?? "";
+    await user.click(shown.getByRole("button", { name: "复制 otpauth 链接" }));
+    expect(backend.calls.at(-1)).toEqual({ command: "entry_copy_uri", id });
+    const save = shown.getByRole("button", { name: "保存二维码图片…" });
+    expect(save).toBeDisabled();
+    await user.click(shown.getByRole("switch", { name: /我知道图片没有加密/ }));
+    // The save says so in a toast, which outlives the view (it may hide during the dialog);
+    // a cancelled dialog says nothing.
+    backend.cancelNextSave = true;
+    await user.click(save);
+    expect(save).not.toBeDisabled();
+    expect(screen.queryByText("已保存：GitHub-qr.png")).not.toBeInTheDocument();
+    await user.click(save);
+    expect(await screen.findByText("已保存：GitHub-qr.png")).toBeInTheDocument();
   });
 
   it("closes a dialog whose account went away", async () => {

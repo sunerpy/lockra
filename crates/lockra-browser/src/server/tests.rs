@@ -414,7 +414,7 @@ async fn every_op_goes_through_to_the_core() {
     let page = "https://scan.example/two-factor";
     let login =
         app.core.item_add(ItemDraft { title: "Scan".into(), urls: vec![UrlDraft { url: page.into(), matching: Matching::Domain }], ..github() }).unwrap();
-    let scan = ScanRequest { facts: facts(page), image: Zeroizing::new(QR_PNG.into()) };
+    let scan = ScanRequest { facts: facts(page), image: Zeroizing::new(QR_PNG.into()), reasons: true };
     let scanned = extension.request(Op::ScanQr(scan)).await;
     let Some(Answer::Scanned(answer)) = scanned.result else { panic!("{scanned:?}") };
     assert_eq!((answer.issuer.as_str(), answer.added, answer.link.as_ref().map(|l| l.item_id)), ("Scan", true, Some(login)), "{answer:?}");
@@ -434,7 +434,7 @@ async fn a_scan_as_large_as_allowed_arrives_whole_and_the_session_goes_on() {
     let mut image = BASE64.decode(QR_PNG.as_bytes()).unwrap();
     image.resize(MAX_SCAN_BYTES, 0);
     let url = format!("https://scan.example/{}", "a".repeat(MAX_URL_CHARS - "https://scan.example/".len()));
-    let scan = ScanRequest { facts: facts(&url), image: Zeroizing::new(BASE64.encode(&image)) };
+    let scan = ScanRequest { facts: facts(&url), image: Zeroizing::new(BASE64.encode(&image)), reasons: true };
     let message = serde_json::to_vec(&Request { req: 1, op: Op::ScanQr(scan.clone()) }).unwrap();
     assert_eq!(message.len().div_ceil(crate::noise::FRAGMENT), crate::noise::MAX_FRAGMENTS);
     let scanned = extension.request(Op::ScanQr(scan)).await;
